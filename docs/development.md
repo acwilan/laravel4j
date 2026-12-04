@@ -30,6 +30,12 @@ Run `./mvnw -pl core -am test` for core changes or
 `./mvnw -pl inertia -am test` for adapter changes. Both modules exercise HTTP
 against embedded Jetty on an available local port.
 
+Use AssertJ for Java assertions and Playwright's `expect` for browser assertions.
+Mark setup, the action under test, and assertions with `Given`, `When`, and
+`Then` comments. Keep one action in `When` where possible. A sequence belongs
+together when the behavior depends on it, such as a follow-up request after a
+connection closes.
+
 ## Change the starter template
 
 Edit [the bundled starter](../cli/src/main/resources/starter/) in the framework

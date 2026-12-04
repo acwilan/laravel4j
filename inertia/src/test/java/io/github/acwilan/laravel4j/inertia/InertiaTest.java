@@ -5,6 +5,8 @@ import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Json;
 import io.github.acwilan.laravel4j.core.Router;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.CookieManager;
 import java.net.URI;
@@ -15,87 +17,129 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 final class InertiaTest {
     private static final String SCRIPT_IN_TITLE = "</script><script>unsafe()</script>";
     private static final Pattern PAGE_DATA = Pattern.compile("<script type=\"application/json\" data-page=\"app\">(.*?)</script>");
 
     @Test
-    void respondsWithTheV3HtmlShellOrInertiaJson() throws Exception {
-        try (Application app = start();
-             HttpClient client = client()) {
+    void embedsTheInitialPageInAnHtmlShell() throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            // When
             var html = send(client, request(app, "/tasks?sort=title").build());
-            assertEquals(200, html.statusCode());
-            assertEquals("X-Inertia", html.headers().firstValue("Vary").orElseThrow());
-            assertEquals("no-store", html.headers().firstValue("Cache-Control").orElseThrow());
-            assertFalse(html.headers().firstValue("X-Inertia").isPresent());
-            assertFalse(html.body().contains(SCRIPT_IN_TITLE));
 
-            var pageData = PAGE_DATA.matcher(html.body());
-            assertTrue(pageData.find());
-            var initial = parse(pageData.group(1));
-            assertEquals("Tasks/Index", initial.path("component").asText());
-            assertEquals("/tasks?sort=title", initial.path("url").asText());
-            assertEquals(SCRIPT_IN_TITLE, initial.path("props").path("title").asText());
-            assertFalse(initial.path("props").path("csrfToken").asText().isEmpty());
-            assertTrue(initial.path("props").path("errors").isEmpty());
+            // Then
+            assertThat(html.statusCode()).isEqualTo(200);
+            assertThat(html.headers().firstValue("Vary")).contains("X-Inertia");
+            assertThat(html.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(html.headers().firstValue("X-Inertia")).isEmpty();
+            assertThat(html.body()).doesNotContain(SCRIPT_IN_TITLE);
+            assertThat(html.headers().allValues("Set-Cookie"))
+                    .anySatisfy(cookie -> assertThat(cookie).containsIgnoringCase("HttpOnly"));
 
-            var visit = send(client, inertiaRequest(app, "/tasks?sort=title", "current").build());
-            assertEquals(200, visit.statusCode());
-            assertEquals("true", visit.headers().firstValue("X-Inertia").orElseThrow());
-            assertEquals(initial, parse(visit.body()));
+            var page = embeddedPage(html.body());
+            assertThat(page.path("component").asText()).isEqualTo("Tasks/Index");
+            assertThat(page.path("url").asText()).isEqualTo("/tasks?sort=title");
+            assertThat(page.at("/props/title").asText()).isEqualTo(SCRIPT_IN_TITLE);
+            assertThat(page.at("/props/csrfToken").asText()).isNotEmpty();
+            assertThat(page.at("/props/errors").isEmpty()).isTrue();
         }
     }
 
     @Test
-    void protectsMutationsAndKeepsValidationErrorsThroughAnAssetRefresh() throws Exception {
-        try (Application app = start();
-             HttpClient client = client()) {
-            var denied = send(client, inertiaRequest(app, "/tasks", "current")
-                    .POST(HttpRequest.BodyPublishers.noBody()).build());
-            assertEquals(403, denied.statusCode());
+    void returnsTheSamePageAsJsonForAnInertiaVisit() throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            String path = "/tasks?sort=title";
+            var initial = embeddedPage(send(client, request(app, path).build()).body());
 
-            var page = send(client, inertiaRequest(app, "/tasks", "current").build());
-            String token = parse(page.body()).path("props").path("csrfToken").asText();
-            assertFalse(token.isEmpty());
-            assertTrue(page.headers().allValues("Set-Cookie").stream()
-                    .anyMatch(cookie -> cookie.toLowerCase(java.util.Locale.ROOT).contains("httponly")));
+            // When
+            var visit = send(client, inertiaRequest(app, path, "current").build());
 
-            var failed = send(client, inertiaRequest(app, "/tasks", "old")
-                    .header("X-CSRF-Token", token)
-                    .header("X-Inertia-Error-Bag", "create")
-                    .POST(HttpRequest.BodyPublishers.noBody()).build());
-            assertEquals(303, failed.statusCode());
-            assertEquals("/tasks", failed.headers().firstValue("Location").orElseThrow());
+            // Then
+            assertThat(visit.statusCode()).isEqualTo(200);
+            assertThat(visit.headers().firstValue("X-Inertia")).contains("true");
+            assertThat(parse(visit.body())).isEqualTo(initial);
+        }
+    }
 
+    @Test
+    void rejectsMutationsWithoutACsrfToken() throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            var request = inertiaRequest(app, "/tasks", "current")
+                    .POST(HttpRequest.BodyPublishers.noBody()).build();
+
+            // When
+            var denied = send(client, request);
+
+            // Then
+            assertThat(denied.statusCode()).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void redirectsAnInvalidMutationEvenWhenItsAssetVersionIsStale() throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            var invalid = invalidMutation(app, client);
+
+            // When
+            var response = send(client, invalid);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(303);
+            assertThat(response.headers().firstValue("Location")).contains("/tasks");
+        }
+    }
+
+    @Test
+    void keepsValidationErrorsThroughAnAssetRefresh() throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            send(client, invalidMutation(app, client));
+
+            // When the client attempts a stale visit and reloads with current assets
             var stale = send(client, inertiaRequest(app, "/tasks", "old").build());
-            assertEquals(409, stale.statusCode());
-            assertEquals("/tasks", stale.headers().firstValue("X-Inertia-Location").orElseThrow());
-            assertEquals("current", stale.headers().firstValue("X-Inertia-Version").orElseThrow());
-            assertFalse(stale.headers().firstValue("X-Inertia").isPresent());
-
             send(client, inertiaRequest(app, "/tasks/other", "current").build());
-            var props = parse(send(client, inertiaRequest(app, "/tasks", "current").build()).body()).path("props");
-            assertEquals("Enter a title.", props.at("/errors/create/title").asText());
-            var next = parse(send(client, inertiaRequest(app, "/tasks", "current").build()).body());
-            assertTrue(next.at("/props/errors").isEmpty());
+            var refreshed = send(client, inertiaRequest(app, "/tasks", "current").build());
+            var subsequent = send(client, inertiaRequest(app, "/tasks", "current").build());
+
+            // Then
+            assertThat(stale.statusCode()).isEqualTo(409);
+            assertThat(stale.headers().firstValue("X-Inertia-Location")).contains("/tasks");
+            assertThat(stale.headers().firstValue("X-Inertia-Version")).contains("current");
+            assertThat(stale.headers().firstValue("X-Inertia")).isEmpty();
+            assertThat(parse(refreshed.body()).at("/props/errors/create/title").asText()).isEqualTo("Enter a title.");
+            assertThat(parse(subsequent.body()).at("/props/errors").isEmpty()).isTrue();
         }
     }
 
-    @Test
-    void sendsFragmentRedirectsAsInertiaVisits() throws Exception {
-        try (Application app = start();
-             HttpClient client = client()) {
-            var normal = send(client, request(app, "/redirect").build());
-            assertEquals(303, normal.statusCode());
-            assertEquals("/tasks#list", normal.headers().firstValue("Location").orElseThrow());
-            var inertia = send(client, inertiaRequest(app, "/redirect", "current").build());
-            assertEquals(409, inertia.statusCode());
-            assertEquals("/tasks#list", inertia.headers().firstValue("X-Inertia-Redirect").orElseThrow());
+    @ParameterizedTest
+    @CsvSource({"false, 303, Location", "true, 409, X-Inertia-Redirect"})
+    void redirectsToAFragment(boolean inertia, int status, String header) throws Exception {
+        // Given
+        try (Application app = start(); HttpClient client = client()) {
+            var visit = inertia ? inertiaRequest(app, "/redirect", "current") : request(app, "/redirect");
+
+            // When
+            var response = send(client, visit.build());
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(status);
+            assertThat(response.headers().firstValue(header)).contains("/tasks#list");
         }
+    }
+
+    private static HttpRequest invalidMutation(Application app, HttpClient client) throws Exception {
+        var page = send(client, inertiaRequest(app, "/tasks", "current").build());
+        String token = parse(page.body()).at("/props/csrfToken").asText();
+        return inertiaRequest(app, "/tasks", "old")
+                .header("X-CSRF-Token", token)
+                .header("X-Inertia-Error-Bag", "create")
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
     }
 
     private static Application start() throws Exception {
@@ -124,6 +168,12 @@ final class InertiaTest {
 
     private static HttpResponse<String> send(HttpClient client, HttpRequest request) throws Exception {
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static JsonNode embeddedPage(String html) throws Exception {
+        var match = PAGE_DATA.matcher(html);
+        assertThat(match.find()).as("page JSON embedded in the HTML").isTrue();
+        return parse(match.group(1));
     }
 
     private static JsonNode parse(String body) throws Exception {

@@ -2,6 +2,7 @@ package example.tasks;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Json;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,10 +22,8 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 final class TasksIT {
     private static final Pattern PORT = Pattern.compile("Listening on http://127\\.0\\.0\\.1:(\\d+)");
@@ -33,77 +32,121 @@ final class TasksIT {
     @TempDir
     Path logs;
 
+    @BeforeAll
+    static void prepareSchema(@TempDir Path migrationLogs) throws Exception {
+        migrate(migrationLogs.resolve("migrate-initial.log"));
+    }
+
     @Test
-    void migratesAndPersistsTasksAcrossAProcessRestart() throws Exception {
-        migrate("first");
-        migrate("second");
-        assertOneAppliedMigration();
+    void canApplyMigrationsAgain() throws Exception {
+        // Given the schema migrated in prepareSchema
+        Path log = logs.resolve("migrate-again.log");
 
-        String title = "Feature test " + UUID.randomUUID();
-        String id;
-        try (RunningApp app = start("first")) {
-            assertEquals(404, app.visit("/tasks/" + UUID.randomUUID() + "/edit").statusCode());
+        // When
+        migrate(log);
 
-            var denied = app.mutate("POST", "/tasks", Map.of("title", title, "completed", false), false);
-            assertEquals(403, denied.statusCode());
-            var invalid = app.mutate("POST", "/tasks", Map.of("title", " ", "completed", false), true);
-            assertEquals(303, invalid.statusCode());
-            assertEquals("/tasks/new", invalid.headers().firstValue("Location").orElseThrow());
-            var form = app.visit("/tasks/new");
-            assertEquals("Enter a title.", page(form.body()).at("/props/errors/title").asText());
-            assertTrue(page(app.visit("/tasks/new").body()).at("/props/errors").isEmpty());
+        // Then
+        assertThat(appliedMigrations()).isEqualTo(1);
+    }
 
-            var created = app.mutate("POST", "/tasks", Map.of("title", title, "completed", false), true);
-            assertEquals(303, created.statusCode());
-            assertEquals("/tasks", created.headers().firstValue("Location").orElseThrow());
-            JsonNode task = findTask(app.visit("/tasks"), title);
-            id = task.path("id").asText();
-            assertFalse(id.isEmpty());
-            assertFalse(task.path("completed").asBoolean());
+    @Test
+    void rejectsTaskCreationWithoutCsrf() throws Exception {
+        // Given
+        try (RunningApp app = start("csrf")) {
+            var input = Map.of("title", "Unprotected task", "completed", false);
+
+            // When
+            var denied = app.mutate("POST", "/tasks", input, false);
+
+            // Then
+            assertThat(denied.statusCode()).isEqualTo(403);
         }
+    }
 
+    @Test
+    void flashesValidationErrorsForOneVisit() throws Exception {
+        // Given
+        try (RunningApp app = start("validation")) {
+            var input = Map.of("title", " ", "completed", false);
+
+            // When the browser submits an invalid task and revisits the form
+            var invalid = app.mutate("POST", "/tasks", input, true);
+            var form = app.visit("/tasks/new");
+            var nextVisit = app.visit("/tasks/new");
+
+            // Then
+            assertThat(invalid.statusCode()).isEqualTo(303);
+            assertThat(invalid.headers().firstValue("Location")).contains("/tasks/new");
+            assertThat(page(form.body()).at("/props/errors/title").asText()).isEqualTo("Enter a title.");
+            assertThat(page(nextVisit.body()).at("/props/errors").isEmpty()).isTrue();
+        }
+    }
+
+    @Test
+    void managesATaskAcrossAProcessRestart() throws Exception {
+        // Given
+        String title = "Feature test " + UUID.randomUUID();
+        String updated = title + " updated";
+        HttpResponse<String> created;
+        JsonNode task;
+        String id;
+
+        // When a client creates a task, then edits and deletes it after restarting the app
+        try (RunningApp app = start("first")) {
+            created = app.mutate("POST", "/tasks", Map.of("title", title, "completed", false), true);
+            task = findTask(app.visit("/tasks"), title);
+            id = task.path("id").asText();
+        }
         try (RunningApp app = start("second")) {
-            assertEquals(id, findTask(app.visit("/tasks"), title).path("id").asText());
+            var persisted = findTask(app.visit("/tasks"), title);
             var edit = app.visit("/tasks/" + id + "/edit");
-            assertEquals(title, page(edit.body()).at("/props/task/title").asText());
-
-            String updated = title + " updated";
             var changed = app.mutate("PATCH", "/tasks/" + id, Map.of("title", updated, "completed", true), true);
-            assertEquals(303, changed.statusCode());
-            assertTrue(findTask(app.visit("/tasks"), updated).path("completed").asBoolean());
-            assertEquals(303, app.mutate("DELETE", "/tasks/" + id, Map.of(), true).statusCode());
-            assertEquals(404, app.visit("/tasks/" + id + "/edit").statusCode());
-            assertEquals(404, app.mutate("DELETE", "/tasks/" + id, Map.of(), true).statusCode());
+            var edited = findTask(app.visit("/tasks"), updated);
+            var deleted = app.mutate("DELETE", "/tasks/" + id, Map.of(), true);
+            var missing = app.visit("/tasks/" + id + "/edit");
+            var deletedAgain = app.mutate("DELETE", "/tasks/" + id, Map.of(), true);
+
+            // Then
+            assertThat(created.statusCode()).isEqualTo(303);
+            assertThat(created.headers().firstValue("Location")).contains("/tasks");
+            assertThat(id).isNotEmpty();
+            assertThat(task.path("completed").asBoolean()).isFalse();
+            assertThat(persisted.path("id").asText()).isEqualTo(id);
+            assertThat(page(edit.body()).at("/props/task/title").asText()).isEqualTo(title);
+            assertThat(changed.statusCode()).isEqualTo(303);
+            assertThat(edited.path("completed").asBoolean()).isTrue();
+            assertThat(deleted.statusCode()).isEqualTo(303);
+            assertThat(missing.statusCode()).isEqualTo(404);
+            assertThat(deletedAgain.statusCode()).isEqualTo(404);
         }
     }
 
     private static JsonNode findTask(HttpResponse<String> response, String title) throws Exception {
-        assertEquals(200, response.statusCode());
+        assertThat(response.statusCode()).isEqualTo(200);
         for (JsonNode task : page(response.body()).at("/props/tasks")) {
             if (task.path("title").asText().equals(title)) {
                 return task;
             }
         }
-        throw new AssertionError("Task missing from page: " + title);
+        return fail("Task missing from page: %s", title);
     }
 
-    private static void assertOneAppliedMigration() throws Exception {
+    private static int appliedMigrations() throws Exception {
         Settings settings = Settings.fromEnvironment();
         try (var connection = DriverManager.getConnection(settings.jdbcUrl(), settings.dbUser(), settings.dbPassword());
              var statement = connection.createStatement();
              var result = statement.executeQuery("select count(*) from flyway_schema_history where version = '1' and success")) {
-            assertTrue(result.next());
-            assertEquals(1, result.getInt(1));
+            assertThat(result.next()).isTrue();
+            return result.getInt(1);
         }
     }
 
-    private void migrate(String label) throws Exception {
-        Path log = logs.resolve("migrate-" + label + ".log");
+    private static void migrate(Path log) throws Exception {
         Process process = new ProcessBuilder(java(), "-jar", jar(), "migrate")
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
-            assertTrue(process.waitFor(45, TimeUnit.SECONDS), () -> "Migration timed out. See " + log);
-            assertEquals(0, process.exitValue(), () -> read(log));
+            assertThat(process.waitFor(45, TimeUnit.SECONDS)).as("migration completed within 45 seconds").isTrue();
+            assertThat(process.exitValue()).withFailMessage(() -> read(log)).isZero();
         } finally {
             stop(process);
         }
@@ -124,7 +167,7 @@ final class TasksIT {
                 }
                 Thread.sleep(100);
             }
-            throw new AssertionError("Packaged app failed to start:\n" + read(log));
+            return fail("Packaged app failed to start:%n%s", read(log));
         } catch (Exception | AssertionError failure) {
             stop(process);
             throw failure;
@@ -137,7 +180,7 @@ final class TasksIT {
 
     private static String jar() {
         String jar = System.getProperty("app.jar");
-        assertNotNull(jar, "Run this test through the feature-tests Maven profile");
+        assertThat(jar).as("JAR path from the feature-tests Maven profile").isNotNull();
         return jar;
     }
 
@@ -174,14 +217,14 @@ final class TasksIT {
             this.address = "http://127.0.0.1:" + port;
             try {
                 var response = send(request("/tasks").build());
-                assertEquals(200, response.statusCode(), response.body());
+                assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);
                 var match = INITIAL_PAGE.matcher(response.body());
-                assertTrue(match.find(), response.body());
+                assertThat(match.find()).withFailMessage(response::body).isTrue();
                 JsonNode initial = page(match.group(1));
                 version = initial.path("version").asText();
                 token = initial.at("/props/csrfToken").asText();
-                assertFalse(version.isEmpty());
-                assertFalse(token.isEmpty());
+                assertThat(version).isNotEmpty();
+                assertThat(token).isNotEmpty();
             } catch (Exception | AssertionError failure) {
                 client.close();
                 throw failure;

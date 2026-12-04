@@ -2,103 +2,223 @@ package io.github.acwilan.laravel4j.core;
 
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Map;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 final class ApplicationTest {
-    @Test
-    void matchesStaticRoutesAndParametersAndReportsAllowedMethods() throws Exception {
-        var routes = new Router();
-        routes.get("/tasks/{id}", request -> Response.text(200, request.pathParam("id")));
-        routes.get("/tasks/new", request -> Response.text(200, "new task"));
-        routes.delete("/tasks/{task}", request -> Response.text(200, request.pathParam("task")));
-        routes.get("/virtual", request -> Response.json(200, Thread.currentThread().isVirtual()));
-        assertThrows(IllegalArgumentException.class, () -> routes.get("/tasks/{task}", request -> Response.empty(200)));
-
-        try (Application app = Application.start("127.0.0.1", 0, routes);
+    @ParameterizedTest
+    @CsvSource({
+            "GET, /tasks/new, 200, new task",
+            "GET, /tasks/hello%20world, 200, hello world",
+            "DELETE, /tasks/test, 200, test",
+            "HEAD, /tasks/test, 200, ''",
+            "GET, /missing, 404, Not Found",
+            "GET, /virtual, 200, true"
+    })
+    void dispatchesRequests(String method, String path, int status, String body) throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
              HttpClient client = HttpClient.newHttpClient()) {
-            assertEquals("new task", send(client, app, "GET", "/tasks/new").body());
-            assertEquals("hello world", send(client, app, "GET", "/tasks/hello%20world").body());
-            assertEquals("test", send(client, app, "DELETE", "/tasks/test").body());
-            var head = send(client, app, "HEAD", "/tasks/test");
-            assertEquals(200, head.statusCode());
-            assertEquals("", head.body());
-            assertEquals(404, send(client, app, "GET", "/missing").statusCode());
+            // When
+            var response = send(client, app, method, path);
 
-            var denied = send(client, app, "POST", "/tasks/test");
-            assertEquals(405, denied.statusCode());
-            assertEquals("DELETE, GET, HEAD", denied.headers().firstValue("Allow").orElseThrow());
-            assertEquals("true", send(client, app, "GET", "/virtual").body());
+            // Then
+            assertThat(response.statusCode()).isEqualTo(status);
+            assertThat(response.body()).isEqualTo(body);
         }
     }
 
     @Test
-    void runsNestedMiddlewareInRegistrationOrderAndAllowsShortCircuiting() throws Exception {
-        var routes = new Router();
-        routes.group("/api", (request, next) -> next.handle(request).withHeader("X-Outer", "1"),
-                outer -> outer.group("/tasks", (request, next) -> {
-                    if (request.header("X-Blocked").isPresent()) {
-                        return Response.empty(403);
-                    }
-                    var response = next.handle(request);
-                    assertEquals("handler", response.headers().get("X-Step"));
-                    return response.withHeader("X-Step", "inner");
-                }, inner -> inner.get("/{id}", request -> Response.text(200, request.pathParam("id"))
-                        .withHeader("X-Step", "handler"))));
-
-        try (Application app = Application.start("127.0.0.1", 0, routes);
+    void reportsAllowedMethods() throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
              HttpClient client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "POST", "/tasks/test");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(405);
+            assertThat(response.headers().firstValue("Allow")).contains("DELETE, GET, HEAD");
+        }
+    }
+
+    @Test
+    void rejectsDuplicateRoutePatterns() {
+        // Given
+        var router = routes();
+
+        // When
+        var failure = catchThrowable(() -> router.get("/tasks/{task}", request -> Response.empty(200)));
+
+        // Then
+        assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void runsNestedMiddlewareInRegistrationOrder() throws Exception {
+        // Given
+        List<String> calls = new CopyOnWriteArrayList<>();
+        try (Application app = Application.start("127.0.0.1", 0, nestedRoutes(calls));
+             HttpClient client = HttpClient.newHttpClient()) {
+            // When
             var response = send(client, app, "GET", "/api/tasks/42");
-            assertEquals("42", response.body());
-            assertEquals("inner", response.headers().firstValue("X-Step").orElseThrow());
-            assertEquals("1", response.headers().firstValue("X-Outer").orElseThrow());
-            var blocked = client.send(HttpRequest.newBuilder(uri(app, "/api/tasks/42"))
-                    .header("X-Blocked", "true").build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(403, blocked.statusCode());
-            assertEquals("1", blocked.headers().firstValue("X-Outer").orElseThrow());
+
+            // Then
+            assertThat(response.body()).isEqualTo("42");
+            assertThat(calls).containsExactly("outer entered", "inner entered", "handler", "inner returned",
+                    "outer returned");
         }
     }
 
     @Test
-    void decodesTypedJsonAndHandlesInvalidRequests() throws Exception {
-        var routes = new Router();
-        routes.post("/", request -> Response.json(200, request.json(Input.class)));
-        routes.get("/broken", request -> {
+    void allowsMiddlewareToShortCircuit() throws Exception {
+        // Given
+        List<String> calls = new CopyOnWriteArrayList<>();
+        try (Application app = Application.start("127.0.0.1", 0, nestedRoutes(calls));
+             HttpClient client = HttpClient.newHttpClient()) {
+            var request = HttpRequest.newBuilder(uri(app, "/api/tasks/42")).header("X-Blocked", "true").build();
+
+            // When
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(calls).containsExactly("outer entered", "inner entered", "outer returned");
+        }
+    }
+
+    @Test
+    void decodesTypedJson() throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
+             HttpClient client = HttpClient.newHttpClient()) {
+            // When
+            var response = postJson(client, app, "{\"title\":\"Write tests\"}");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).isEqualTo("{\"title\":\"Write tests\"}");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "{} {}", "null", "{\"title\":true}"})
+    void rejectsInvalidJson(String json) throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
+             HttpClient client = HttpClient.newHttpClient()) {
+            // When
+            var response = postJson(client, app, json);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    void closesTheConnectionAfterRejectingAnOversizedBody() throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
+             HttpClient client = HttpClient.newHttpClient()) {
+            String oversized = " ".repeat(1024 * 1024 + 1);
+
+            // When the client posts the oversized body and sends a follow-up request
+            var rejected = postJson(client, app, oversized);
+            var followUp = postJson(client, app, "{\"title\":\"Still connected\"}");
+
+            // Then
+            assertThat(rejected.statusCode()).isEqualTo(413);
+            assertThat(rejected.headers().firstValue("Connection")).contains("close");
+            assertThat(followUp.statusCode()).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void rejectsUnsupportedContentTypes() throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
+             HttpClient client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "POST", "/");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(415);
+        }
+    }
+
+    @Test
+    void returnsAGenericResponseForUnexpectedErrors() throws Exception {
+        // Given
+        try (Application app = Application.start("127.0.0.1", 0, routes());
+             HttpClient client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", "/broken");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(response.body()).isEqualTo("Internal Server Error");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"<null>, false", "Write tests, true"}, nullValues = "<null>")
+    void validatesTypedInput(String title, boolean valid) {
+        // Given
+        try (var validation = new Validation()) {
+            var input = new Input(title);
+
+            // When
+            var errors = validation.errors(input);
+
+            // Then
+            assertThat(errors.keySet()).containsExactlyElementsOf(valid ? List.of() : List.of("title"));
+        }
+    }
+
+    private static Router routes() {
+        var router = new Router();
+        router.get("/tasks/{id}", request -> Response.text(200, request.pathParam("id")));
+        router.get("/tasks/new", request -> Response.text(200, "new task"));
+        router.delete("/tasks/{task}", request -> Response.text(200, request.pathParam("task")));
+        router.get("/virtual", request -> Response.json(200, Thread.currentThread().isVirtual()));
+        router.post("/", request -> Response.json(200, request.json(Input.class)));
+        router.get("/broken", request -> {
             throw new IllegalStateException("private value");
         });
+        return router;
+    }
 
-        try (Application app = Application.start("127.0.0.1", 0, routes);
-             HttpClient client = HttpClient.newHttpClient();
-             var validation = new Validation()) {
-            var valid = postJson(client, app, """
-                    {"title":"Write tests"}
-                    """);
-            assertEquals(200, valid.statusCode());
-            assertEquals("{\"title\":\"Write tests\"}", valid.body());
-            assertTrue(validation.errors(new Input(null)).containsKey("title"));
-            assertEquals(Map.of(), validation.errors(new Input("Write tests")));
-
-            assertEquals(400, postJson(client, app, "{").statusCode());
-            assertEquals(400, postJson(client, app, "{} {}").statusCode());
-            assertEquals(400, postJson(client, app, "null").statusCode());
-            assertEquals(400, postJson(client, app, "{\"title\":true}").statusCode());
-            var oversized = postJson(client, app, " ".repeat(1024 * 1024 + 1));
-            assertEquals(413, oversized.statusCode());
-            assertEquals("close", oversized.headers().firstValue("Connection").orElse(""));
-            assertEquals(415, send(client, app, "POST", "/").statusCode());
-
-            var broken = send(client, app, "GET", "/broken");
-            assertEquals(500, broken.statusCode());
-            assertEquals("Internal Server Error", broken.body());
-        }
+    private static Router nestedRoutes(List<String> calls) {
+        var router = new Router();
+        router.group("/api", (request, next) -> {
+            calls.add("outer entered");
+            var response = next.handle(request);
+            calls.add("outer returned");
+            return response;
+        }, outer -> outer.group("/tasks", (request, next) -> {
+            calls.add("inner entered");
+            if (request.header("X-Blocked").isPresent()) {
+                return Response.empty(403);
+            }
+            var response = next.handle(request);
+            calls.add("inner returned");
+            return response;
+        }, inner -> inner.get("/{id}", request -> {
+            calls.add("handler");
+            return Response.text(200, request.pathParam("id"));
+        })));
+        return router;
     }
 
     private static HttpResponse<String> send(HttpClient client, Application app, String method, String path)
