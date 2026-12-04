@@ -101,6 +101,46 @@ jobs:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: ./mvnw -B -ntp -Ppublication-artifacts,release-signing,central deploy
 
+  verify-published:
+    needs: [prepare, publish]
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/verify.yml
+    with:
+      published-version: ${{ needs.prepare.outputs.version }}
+
+  publish-launcher:
+    needs: [prepare, verify-published]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: published-launcher
+      - name: Publish the verified launcher and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          launcher="laravel4j-cli-$RELEASE_VERSION.jar"
+          sha256sum "$launcher" > "$launcher.sha256"
+
+          if ! release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft); then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+            release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft)
+          fi
+
+          for asset in "$launcher" "$launcher.sha256"; do
+            if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' <<< "$release" > /dev/null; then
+              gh release upload "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+
+          if jq -e '.isDraft' <<< "$release" > /dev/null; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
+
   snapshot-pr:
     needs: [prepare, publish]
     if: github.ref_type == 'tag'
