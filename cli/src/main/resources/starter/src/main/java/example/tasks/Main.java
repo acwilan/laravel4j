@@ -1,66 +1,50 @@
 package example.tasks;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import io.github.acwilan.laravel4j.core.Application;
-import io.github.acwilan.laravel4j.core.Router;
-import io.github.acwilan.laravel4j.core.Validation;
-import io.github.acwilan.laravel4j.inertia.Inertia;
-import io.github.acwilan.laravel4j.inertia.ViteAssets;
+import io.github.acwilan.laravel4j.core.Environment;
 import org.flywaydb.core.Flyway;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
+
+import java.util.List;
 
 public final class Main {
     private Main() {
     }
 
     public static void main(String[] args) throws Exception {
-        Settings settings = Settings.fromEnvironment();
         switch (args.length == 0 ? "serve" : args[0]) {
             case "migrate" -> {
                 if (args.length != 1) {
                     throw usage();
                 }
-                Flyway.configure().dataSource(settings.jdbcUrl(), settings.dbUser(), settings.dbPassword())
+                var database = Settings.Database.from(Environment.system());
+                Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password())
                         .load().migrate();
             }
             case "serve" -> {
                 if (args.length > 1) {
                     throw usage();
                 }
-                serve(settings);
+                serve(Settings.from(Environment.system()));
             }
             default -> throw usage();
         }
     }
 
     private static void serve(Settings settings) throws Exception {
-        var config = new HikariConfig();
-        config.setJdbcUrl(settings.jdbcUrl());
-        config.setUsername(settings.dbUser());
-        config.setPassword(settings.dbPassword());
-
-        try (var database = new HikariDataSource(config); var validation = new Validation()) {
-            ViteAssets assets = ViteAssets.load(Main.class.getClassLoader(), "web", "frontend/main.tsx");
-            var router = new Router();
-            assets.mount(router);
-            var tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
-            new TaskRoutes(tasks, new Inertia(assets, "Tasks"), validation).register(router);
-
-            try (Application app = Application.start(settings.host(), settings.port(), router)) {
-                Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
-                Runtime.getRuntime().addShutdownHook(shutdown);
-                System.out.printf("Listening on http://%s:%d%n", settings.host(), app.port());
-                try {
-                    app.join();
-                } finally {
-                    if (!shutdown.isAlive()) {
-                        try {
-                            Runtime.getRuntime().removeShutdownHook(shutdown);
-                        } catch (IllegalStateException ignored) {
-                            // The JVM is already running its shutdown hooks.
-                        }
+        var database = new DatabaseProvider(settings.database(), settings.poolSize());
+        var providers = List.of(database, new WebProvider(database));
+        try (Application app = Application.start(settings.host(), settings.port(), providers)) {
+            Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
+            Runtime.getRuntime().addShutdownHook(shutdown);
+            System.out.printf("Listening on http://%s:%d%n", settings.host(), app.port());
+            try {
+                app.join();
+            } finally {
+                if (!shutdown.isAlive()) {
+                    try {
+                        Runtime.getRuntime().removeShutdownHook(shutdown);
+                    } catch (IllegalStateException ignored) {
+                        // The JVM is already running its shutdown hooks.
                     }
                 }
             }

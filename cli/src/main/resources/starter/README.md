@@ -29,14 +29,25 @@ the app after changing Java or React code. Stop the database with
 | `DB_URL` | `jdbc:postgresql://127.0.0.1:5432/laravel4j` |
 | `DB_USER` | `laravel4j` |
 | `DB_PASSWORD` | `laravel4j` |
+| `DB_POOL_SIZE` | `10` |
 
 These defaults match the included Compose database. If port 5432 is in use,
 set `POSTGRES_PORT` for Compose and point `DB_URL` at that port. The starter
 is a local demo with shared task data. Configure an application-specific
 database and credentials for other environments.
 
+`HTTP_PORT` accepts integers from 0 to 65535. Use 0 to let the OS select a
+port. `DB_POOL_SIZE` sets the maximum number of connections in the server's
+HikariCP pool and must be a positive integer. `migrate` reads only the database
+URL, username, and password. Configuration validation errors name the variable
+that needs attention and omit its value.
+
 ## Where to make changes
 
+- `Settings` reads environment values into typed settings. `Main` lists the
+  providers in startup order.
+- `DatabaseProvider` creates the connection pool and Tasks repository.
+  `WebProvider` mounts the assets and passes the repository to `TaskRoutes`.
 - `TaskRoutes` maps server-owned URLs to page and form handlers.
 - `TaskInput` declares form rules and `Tasks` contains typed jOOQ queries.
 - `frontend/pages` contains the Inertia pages.

@@ -55,16 +55,39 @@ a scratch app with the new launcher and compare the relevant files with your app
 
 | File in the generated app | Purpose |
 | --- | --- |
-| `src/main/java/example/tasks/Main.java` | Reads settings, creates the data source, mounts Vite assets, registers routes, and starts Jetty. |
+| `src/main/java/example/tasks/Main.java` and `Settings.java` | Read typed environment settings and choose the command and providers. |
+| `src/main/java/example/tasks/DatabaseProvider.java` and `WebProvider.java` | Create services, mount Vite assets, and wire routes. |
 | `src/main/java/example/tasks/TaskRoutes.java` | Maps HTTP requests to handlers and chooses JSON responses, Inertia pages, or redirects. |
 | `src/main/java/example/tasks/TaskInput.java` and `Task.java` | Define form input and stored task data as Java records. |
 | `src/main/java/example/tasks/Tasks.java` | Queries PostgreSQL through jOOQ and maps results to task records. |
 | `src/main/resources/db/migration/` | Holds versioned Flyway SQL migrations. |
 | `frontend/main.tsx` and `frontend/pages/` | Resolve Inertia component names and render React pages. |
 
-Construct services in `Main` and pass them to route classes through their
-constructors. For example, `TaskRoutes` receives a repository, an Inertia adapter,
-and a validator.
+## Configure the application and start providers
+
+Use `Environment.system()` in the entry point and pass an `Environment` backed
+by a map in tests. Parse values into your own Java types in a settings class.
+`getOrDefault` applies a default when a variable is absent. `required` reports
+an absent or blank value. Both methods report conversion failures by variable
+name and omit the input and parser exception from the diagnostic.
+
+```java
+int port = environment.getOrDefault("HTTP_PORT", "8080", Integer::parseInt);
+String token = environment.required("APP_TOKEN", Function.identity());
+```
+
+Pass an ordered list of fresh `ServiceProvider` instances to `Application.start`.
+The application calls `register()` on every provider in list order, then calls
+`boot(Router)` in the same order before Jetty starts accepting requests. Create
+owned services during registration and wire routes to them during boot. Pass
+dependencies through constructors. In the starter, `DatabaseProvider` registers
+the Tasks repository, and `WebProvider` injects it into `TaskRoutes` along with
+the Inertia adapter and validator.
+
+Release owned resources in `close()`, including resources acquired during a
+registration that fails partway through. The application closes providers in
+reverse order when startup fails or when the application shuts down. For a
+standalone router, use `Application.start(host, port, router)`.
 
 ## Add a JSON route
 
@@ -127,6 +150,8 @@ java -jar target/demo.jar
 
 The migration and server commands read the same `DB_URL`, `DB_USER`, and
 `DB_PASSWORD` settings. Set `HTTP_HOST` and `HTTP_PORT` to change the bind address.
+Set `DB_POOL_SIZE` to change the server's maximum concurrent database connections
+from the default of 10.
 The generated README lists the defaults and how to change the Compose database
 port. Rebuilding the JAR also rebuilds the frontend and packages its Vite manifest
 and hashed assets.
