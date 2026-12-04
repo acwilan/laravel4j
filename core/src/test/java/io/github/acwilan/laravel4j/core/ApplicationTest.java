@@ -10,8 +10,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -193,6 +195,113 @@ final class ApplicationTest {
     }
 
     @Test
+    void dispatchesAnEncodedNamedUrlUnderNestedPrefixes() throws Exception {
+        // Given
+        var router = new Router();
+        Middleware passThrough = (request, next) -> next.handle(request);
+        router.group("/teams/{team}", passThrough, outer ->
+                outer.group("/tasks", passThrough, inner ->
+                        inner.get("/{id}", "team.tasks.show", request ->
+                                Response.text(200, request.pathParam("team") + ":" + request.pathParam("id")))));
+        String path = router.url("team.tasks.show", Map.of("team", "café +?", "id", 12));
+        try (var app = Application.start("127.0.0.1", 0, router);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", path);
+
+            // Then
+            assertThat(path).isEqualTo("/teams/caf%C3%A9%20%2B%3F/tasks/12");
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).isEqualTo("café +?:12");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "GET, index, '', 200, index",
+            "GET, create, /create, 200, create",
+            "POST, store, '', 200, store",
+            "GET, show, /42, 200, show:42",
+            "GET, edit, /42/edit, 200, edit:42",
+            "PUT, update, /42, 200, update:42",
+            "PATCH, update, /42, 200, update:42",
+            "DELETE, destroy, /42, 200, destroy:42"
+    })
+    void dispatchesResourceActions(String method, String action, String suffix, int status, String body)
+            throws Exception {
+        // Given
+        var router = new Router();
+        router.group("/api", (request, next) -> next.handle(request).withHeader("X-Outer", "yes"), outer ->
+                outer.group("/v1", (request, next) -> next.handle(request).withHeader("X-Inner", "yes"), inner ->
+                        inner.resource("/tasks", "tasks", "task", new TaskResource())));
+        Map<String, ?> params = suffix.startsWith("/42") ? Map.of("task", "42") : Map.of();
+        String path = router.url("tasks." + action, params);
+        try (var app = Application.start("127.0.0.1", 0, router);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, method, path);
+
+            // Then
+            assertThat(path).isEqualTo("/api/v1/tasks" + suffix);
+            assertThat(response.statusCode()).isEqualTo(status);
+            assertThat(response.body()).isEqualTo(body);
+            assertThat(response.headers().firstValue("X-Outer")).contains("yes");
+            assertThat(response.headers().firstValue("X-Inner")).contains("yes");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bad-id", "9223372036854775808"})
+    void rejectsMalformedTypedPathParameters(String value) throws Exception {
+        // Given
+        var router = new Router();
+        router.resource("/tasks", "tasks", "task", new TaskResource());
+        try (var app = Application.start("127.0.0.1", 0, router);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", "/tasks/" + value);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(response.body()).isEqualTo("Invalid path parameter: task");
+        }
+    }
+
+    @Test
+    void rejectsDatesThatTheTypedParserCannotRead() throws Exception {
+        // Given
+        var router = new Router();
+        router.get("/schedule/{date}", request ->
+                Response.json(200, request.pathParam("date", LocalDate::parse).getDayOfMonth()));
+        try (var app = Application.start("127.0.0.1", 0, router);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", "/schedule/not-a-date");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(response.body()).isEqualTo("Invalid path parameter: date");
+        }
+    }
+
+    @Test
+    void rejectsAConflictingResourceRegistrationWithoutRegisteringAnyActions() {
+        // Given
+        var router = new Router();
+        router.delete("/tasks/{id}", request -> Response.empty(204));
+
+        // When
+        var failure = catchThrowable(() -> router.resource("/tasks", "tasks", "task", new TaskResource()));
+
+        // Then
+        assertThat(failure).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Duplicate route: DELETE /tasks/{task}");
+        assertThat(catchThrowable(() -> router.url("tasks.index"))).hasMessage("Unknown route name: tasks.index");
+        router.get("/tasks", "tasks.index", request -> Response.empty(200));
+        assertThat(router.url("tasks.index")).isEqualTo("/tasks");
+    }
+
+    @Test
     void decodesTypedJson() throws Exception {
         // Given
         try (Application app = Application.start("127.0.0.1", 0, routes());
@@ -331,6 +440,48 @@ final class ApplicationTest {
 
     private static URI uri(Application app, String path) {
         return URI.create("http://127.0.0.1:" + app.port() + path);
+    }
+
+    private static final class TaskResource implements ResourceController {
+        @Override
+        public Response index(Request request) {
+            return Response.text(200, "index");
+        }
+
+        @Override
+        public Response create(Request request) {
+            return Response.text(200, "create");
+        }
+
+        @Override
+        public Response store(Request request) {
+            return Response.text(200, "store");
+        }
+
+        @Override
+        public Response show(Request request) {
+            return member("show", request);
+        }
+
+        @Override
+        public Response edit(Request request) {
+            return member("edit", request);
+        }
+
+        @Override
+        public Response update(Request request) {
+            return member("update", request);
+        }
+
+        @Override
+        public Response destroy(Request request) {
+            return member("destroy", request);
+        }
+
+        private Response member(String action, Request request) {
+            long id = request.pathParam("task", Long::parseLong);
+            return Response.text(200, action + ":" + id);
+        }
     }
 
     private record Input(@NotBlank String title) {
