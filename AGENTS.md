@@ -59,5 +59,6 @@ and CI-equivalent commands.
   Keep generated apps, build output, and real credentials out of version control.
 - Update the relevant guide when public commands, configuration, or developer
   workflows change.
-- When asked to commit, use Conventional Commits with a short, imperative
-  subject. Include the verification results in pull request descriptions.
+- Use Conventional Commits for commit subjects and pull request titles.
+  Use a short, imperative subject in the form `type(scope): summary`, with the
+  scope optional. Include the verification results in pull request descriptions.
