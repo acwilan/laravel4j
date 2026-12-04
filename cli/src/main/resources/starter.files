@@ -17,9 +17,12 @@ frontend/pages/Form.tsx
 browser/tasks.spec.ts
 src/main/java/example/tasks/Main.java
 src/main/java/example/tasks/Settings.java
+src/main/java/example/tasks/DatabaseProvider.java
+src/main/java/example/tasks/WebProvider.java
 src/main/java/example/tasks/Task.java
 src/main/java/example/tasks/TaskInput.java
 src/main/java/example/tasks/Tasks.java
 src/main/java/example/tasks/TaskRoutes.java
 src/main/resources/db/migration/V1__create_tasks.sql
+src/test/java/example/tasks/SettingsTest.java
 src/test/java/example/tasks/TasksIT.java

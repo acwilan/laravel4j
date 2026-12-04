@@ -1,6 +1,7 @@
 package example.tasks;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.core.Json;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -132,8 +133,8 @@ final class TasksIT {
     }
 
     private static int appliedMigrations() throws Exception {
-        Settings settings = Settings.fromEnvironment();
-        try (var connection = DriverManager.getConnection(settings.jdbcUrl(), settings.dbUser(), settings.dbPassword());
+        var database = Settings.Database.from(Environment.system());
+        try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
              var statement = connection.createStatement();
              var result = statement.executeQuery("select count(*) from flyway_schema_history where version = '1' and success")) {
             assertThat(result.next()).isTrue();
@@ -157,6 +158,7 @@ final class TasksIT {
         var command = new ProcessBuilder(java(), "-jar", jar()).redirectErrorStream(true).redirectOutput(log.toFile());
         command.environment().put("HTTP_HOST", "127.0.0.1");
         command.environment().put("HTTP_PORT", "0");
+        command.environment().put("DB_POOL_SIZE", "2");
         Process process = command.start();
         try {
             Instant deadline = Instant.now().plusSeconds(30);

@@ -22,9 +22,9 @@ commands.
 
 | Module | Responsibility | Where to test changes |
 | --- | --- | --- |
-| [core](../core/pom.xml) | Jetty lifecycle, routing, middleware, request and response types, sessions, and validation | `ApplicationTest` |
+| [core](../core/pom.xml) | Typed environment configuration, provider and Jetty lifecycle, routing, middleware, HTTP types, sessions, and validation | `EnvironmentTest`, `ApplicationTest` |
 | [inertia](../inertia/pom.xml) | HTML and JSON page responses, asset versions, redirects, CSRF, and validation errors | `InertiaTest` |
-| [cli](../cli/pom.xml) | Executable project generator and the files copied into each starter | Generate a fresh app and run its HTTP and browser tests |
+| [cli](../cli/pom.xml) | Executable project generator and the files copied into each starter | Generate a fresh app and run its settings, HTTP, and browser tests |
 
 Run `./mvnw -pl core -am test` for core changes or
 `./mvnw -pl inertia -am test` for adapter changes. Both modules exercise HTTP
@@ -77,7 +77,8 @@ the browser test on its own, build the app with `./mvnw package` and run
 `java -jar target/demo.jar migrate` first. On Linux, Playwright can install
 Chromium's system dependencies with `npx playwright install --with-deps chromium`.
 The [CI workflow](../.github/workflows/verify.yml) runs the same build and test
-sequence.
+sequence on pull requests and pushes to `main`. The Release workflow also calls
+it during release verification.
 
 To use an existing PostgreSQL 18 test database, set `DB_URL`, `DB_USER`, and
 `DB_PASSWORD` before running the suites. If the Compose host port is occupied,

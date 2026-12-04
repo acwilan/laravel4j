@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -17,6 +18,99 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 final class ApplicationTest {
+    @Test
+    void registersAllProvidersBeforeBootingAndServesTheirRoutes() throws Exception {
+        // Given
+        List<String> calls = new ArrayList<>();
+        var first = new ServiceProvider() {
+            @Override
+            public void register() {
+                calls.add("register first");
+            }
+
+            @Override
+            public void boot(Router router) {
+                calls.add("boot first");
+                router.get("/provided", request -> Response.text(200, "provided"));
+            }
+
+            @Override
+            public void close() {
+                calls.add("close first");
+            }
+        };
+        var second = new ServiceProvider() {
+            @Override
+            public void register() {
+                calls.add("register second");
+            }
+
+            @Override
+            public void boot(Router router) {
+                calls.add("boot second");
+            }
+
+            @Override
+            public void close() {
+                calls.add("close second");
+            }
+        };
+
+        // When the app starts, serves a provider route, and shuts down
+        HttpResponse<String> response;
+        try (var app = Application.start("127.0.0.1", 0, List.of(first, second));
+             var client = HttpClient.newHttpClient()) {
+            response = send(client, app, "GET", "/provided");
+        }
+
+        // Then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("provided");
+        assertThat(calls).containsExactly("register first", "register second", "boot first", "boot second",
+                "close second", "close first");
+    }
+
+    @Test
+    void closesProvidersWhenRegistrationFails() {
+        // Given
+        List<String> calls = new ArrayList<>();
+        var startupFailure = new IllegalStateException("registration failed");
+        var first = new ServiceProvider() {
+            @Override
+            public void register() {
+                calls.add("register first");
+            }
+
+            @Override
+            public void boot(Router router) {
+                calls.add("boot first");
+            }
+
+            @Override
+            public void close() {
+                calls.add("close first");
+            }
+        };
+        var second = new ServiceProvider() {
+            @Override
+            public void register() {
+                throw startupFailure;
+            }
+
+            @Override
+            public void close() {
+                calls.add("close second");
+            }
+        };
+
+        // When
+        var failure = catchThrowable(() -> Application.start("127.0.0.1", 0, List.of(first, second)));
+
+        // Then
+        assertThat(failure).isSameAs(startupFailure);
+        assertThat(calls).containsExactly("register first", "close second", "close first");
+    }
+
     @ParameterizedTest
     @CsvSource({
             "GET, /tasks/new, 200, new task",

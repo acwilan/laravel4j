@@ -13,6 +13,8 @@ import org.eclipse.jetty.util.thread.QueuedThreadPool;
 import org.eclipse.jetty.util.thread.VirtualThreadPool;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -20,13 +22,42 @@ public final class Application implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(Application.class.getName());
     private final Server server;
     private final ServerConnector connector;
+    private final List<ServiceProvider> providers;
+    private boolean closed;
 
-    private Application(Server server, ServerConnector connector) {
+    private Application(Server server, ServerConnector connector, List<ServiceProvider> providers) {
         this.server = server;
         this.connector = connector;
+        this.providers = providers;
     }
 
     public static Application start(String host, int port, Router router) throws Exception {
+        return start(host, port, router, List.of());
+    }
+
+    /** Registers every provider, then boots every provider, in list order. */
+    public static Application start(String host, int port, List<? extends ServiceProvider> providers) throws Exception {
+        List<ServiceProvider> configured = List.copyOf(providers);
+        List<ServiceProvider> registered = new ArrayList<>();
+        try {
+            for (ServiceProvider provider : configured) {
+                registered.add(provider);
+                provider.register();
+            }
+
+            var router = new Router();
+            for (ServiceProvider provider : configured) {
+                provider.boot(router);
+            }
+            return start(host, port, router, configured);
+        } catch (Exception | Error failure) {
+            closeProviders(registered, failure);
+            throw failure;
+        }
+    }
+
+    private static Application start(String host, int port, Router router, List<ServiceProvider> providers)
+            throws Exception {
         var threads = new QueuedThreadPool();
         threads.setVirtualThreadsExecutor(new VirtualThreadPool());
         var server = new Server(threads);
@@ -48,12 +79,14 @@ public final class Application implements AutoCloseable {
 
         try {
             server.start();
-            return new Application(server, connector);
-        } catch (Exception exception) {
+            return new Application(server, connector, providers);
+        } catch (Exception | Error exception) {
             try {
                 server.stop();
-            } catch (Exception stopFailure) {
-                exception.addSuppressed(stopFailure);
+            } catch (Exception | Error stopFailure) {
+                if (exception != stopFailure) {
+                    exception.addSuppressed(stopFailure);
+                }
             }
             throw exception;
         }
@@ -68,8 +101,40 @@ public final class Application implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
-        server.stop();
+    public synchronized void close() throws Exception {
+        if (closed) {
+            return;
+        }
+        closed = true;
+
+        Throwable failure = null;
+        try {
+            server.stop();
+        } catch (Exception | Error stopFailure) {
+            failure = stopFailure;
+        }
+        failure = closeProviders(providers, failure);
+        if (failure instanceof Exception exception) {
+            throw exception;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+    }
+
+    private static Throwable closeProviders(List<ServiceProvider> providers, Throwable failure) {
+        for (ServiceProvider provider : providers.reversed()) {
+            try {
+                provider.close();
+            } catch (Exception | Error closeFailure) {
+                if (failure == null) {
+                    failure = closeFailure;
+                } else if (failure != closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+        }
+        return failure;
     }
 
     private static final class DispatchServlet extends HttpServlet {
