@@ -1,0 +1,55 @@
+# Laravel4j
+
+Laravel4j is an independent, Java-first web framework inspired by Laravel.
+The 0.1 developer preview generates a working Tasks application with explicit
+routes, typed PostgreSQL queries, SQL migrations, validation, and Inertia + React.
+
+## Generate and run an app
+
+Use Java 25, Node.js 24 with npm, and Docker Compose. From the framework checkout:
+
+```sh
+./mvnw install
+java -jar cli/target/laravel4j-cli.jar new demo
+cd demo
+docker compose up -d --wait
+./mvnw verify
+java -jar target/demo.jar migrate
+java -jar target/demo.jar
+```
+
+Open [Tasks](http://127.0.0.1:8080/tasks). The generated project includes its own
+Maven wrapper and README with configuration and test instructions. On Windows,
+use `mvnw.cmd` in place of `./mvnw`.
+
+## Write application code
+
+Register routes at startup and give handlers their dependencies through ordinary
+Java constructors. The same router serves browser pages and JSON.
+
+```java
+var router = new Router();
+router.get("/health", request -> Response.json(200, Map.of("status", "ok")));
+
+try (var app = Application.start("127.0.0.1", 8080, router)) {
+    app.join();
+}
+```
+
+- **Core** provides embedded HTTP on Jetty, virtual threads, route groups and
+  middleware, bounded JSON decoding, sessions, and Jakarta Bean Validation.
+- **Inertia** serves the HTML shell and JSON page responses used by the starter.
+  It adds redirects, asset versioning, CSRF checks, and validation errors carried
+  across a redirect.
+- **CLI** generates a Maven project from the bundled template. The starter
+  packages Vite assets in the executable JAR and uses jOOQ, HikariCP, and Flyway
+  for PostgreSQL.
+
+See the [roadmap](ROADMAP.md) for current capabilities, proposed milestones,
+and the comparison with Laravel PHP.
+
+## Verify the framework
+
+`./mvnw verify` runs the core and Inertia HTTP tests. CI also generates a fresh
+starter, builds it independently, and runs its HTTP and Chromium tests against
+PostgreSQL 18. The generated README has the corresponding local commands.

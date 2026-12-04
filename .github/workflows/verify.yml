@@ -1,0 +1,40 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  framework-and-starter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Build framework and generate starter
+        run: |
+          ./mvnw -B -ntp install
+          java -jar cli/target/laravel4j-cli.jar new demo
+      - name: Start PostgreSQL
+        working-directory: demo
+        run: docker compose up -d --wait
+      - name: Build starter and run HTTP feature tests
+        working-directory: demo
+        run: ./mvnw -B -ntp verify -Pfeature-tests
+      - name: Run browser smoke test
+        working-directory: demo
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:browser
+      - name: Stop PostgreSQL
+        if: always() && hashFiles('demo/compose.yaml') != ''
+        working-directory: demo
+        run: docker compose down
