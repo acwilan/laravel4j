@@ -149,6 +149,8 @@ public final class Application implements AutoCloseable {
             Response response;
             try {
                 response = Objects.requireNonNull(dispatcher.handle(request), "Handler returned null");
+            } catch (Validation.Failed exception) {
+                response = exception.response();
             } catch (HttpException exception) {
                 response = Response.text(exception.status(), exception.getMessage());
             } catch (Exception exception) {

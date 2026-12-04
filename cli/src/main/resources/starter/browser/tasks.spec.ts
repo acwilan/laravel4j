@@ -1,14 +1,23 @@
 import { expect, test } from '@playwright/test';
 
-test('the task form displays server validation errors', async ({ page }) => {
+test('the task form redirects and displays validation errors once', async ({ page }) => {
     // Given
     await page.goto('/tasks/new');
 
-    // When
-    await page.getByRole('button', { name: 'Save task' }).click();
+    // When the user submits an invalid task and reloads the form after seeing the error
+    const [invalid] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST'
+            && new URL(response.url()).pathname === '/tasks'),
+        page.getByRole('button', { name: 'Save task' }).click(),
+    ]);
+    await expect(page.getByRole('alert')).toHaveText('Enter a title.');
+    await page.reload();
 
     // Then
-    await expect(page.getByRole('alert')).toHaveText('Enter a title.');
+    expect(invalid.status()).toBe(303);
+    expect(invalid.headers().location).toBe('/tasks/new');
+    await expect(page).toHaveURL(/\/tasks\/new$/);
+    await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('the packaged app supports the task lifecycle through Inertia', async ({ page }) => {
