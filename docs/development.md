@@ -77,7 +77,8 @@ the browser test on its own, build the app with `./mvnw package` and run
 `java -jar target/demo.jar migrate` first. On Linux, Playwright can install
 Chromium's system dependencies with `npx playwright install --with-deps chromium`.
 The [CI workflow](../.github/workflows/verify.yml) runs the same build and test
-sequence.
+sequence on pull requests and pushes to `main`. The Release workflow also calls
+it during release verification.
 
 To use an existing PostgreSQL 18 test database, set `DB_URL`, `DB_USER`, and
 `DB_PASSWORD` before running the suites. If the Compose host port is occupied,
