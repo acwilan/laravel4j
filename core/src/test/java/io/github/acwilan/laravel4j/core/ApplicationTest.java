@@ -90,7 +90,9 @@ final class ApplicationTest {
             assertEquals(400, postJson(client, app, "{} {}").statusCode());
             assertEquals(400, postJson(client, app, "null").statusCode());
             assertEquals(400, postJson(client, app, "{\"title\":true}").statusCode());
-            assertEquals(413, postJson(client, app, " ".repeat(1024 * 1024 + 1)).statusCode());
+            var oversized = postJson(client, app, " ".repeat(1024 * 1024 + 1));
+            assertEquals(413, oversized.statusCode());
+            assertEquals("close", oversized.headers().firstValue("Connection").orElse(""));
             assertEquals(415, send(client, app, "POST", "/").statusCode());
 
             var broken = send(client, app, "GET", "/broken");

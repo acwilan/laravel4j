@@ -94,6 +94,10 @@ public final class Application implements AutoCloseable {
 
             servletResponse.setStatus(response.status());
             response.headers().forEach(servletResponse::setHeader);
+            if (response.status() == 413 && request.getProtocol().startsWith("HTTP/1.")) {
+                // The rejected request can still have unread body bytes.
+                servletResponse.setHeader("Connection", "close");
+            }
             if (response.status() >= 200 && response.status() != 204 && response.status() != 304) {
                 byte[] body = response.body();
                 servletResponse.setContentLength(body.length);
