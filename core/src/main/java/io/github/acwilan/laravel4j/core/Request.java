@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 public final class Request {
     private static final int MAX_JSON_BYTES = 1024 * 1024;
@@ -36,6 +37,17 @@ public final class Request {
 
     public String pathParam(String name) {
         return Objects.requireNonNull(pathParameters.get(name), () -> "Unknown path parameter: " + name);
+    }
+
+    /** Parses a path parameter. A null result or a parser runtime exception produces HTTP 400. */
+    public <T> T pathParam(String name, Function<String, T> parser) {
+        Objects.requireNonNull(parser, "parser");
+        String value = pathParam(name);
+        try {
+            return Objects.requireNonNull(parser.apply(value));
+        } catch (RuntimeException ignored) {
+            throw new HttpException(400, "Invalid path parameter: " + name);
+        }
     }
 
     public Session session() {

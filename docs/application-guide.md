@@ -111,6 +111,58 @@ through `request.pathParam("id")`. Use `router.group(prefix, middleware, routes 
 to apply a shared path prefix and middleware to related routes. Middleware can
 call the next handler or return a response directly.
 
+## Name routes and generate URLs
+
+Give a route a unique name when other handlers need to link or redirect to it.
+The name goes between the path and the handler. Inside a group, use the same
+overloads. Generated URLs include every group prefix.
+
+```java
+router.get("/tasks/{id}", "tasks.show", request -> {
+    long id = request.pathParam("id", Long::parseLong);
+    return Response.json(200, Map.of("id", id));
+});
+String path = router.url("tasks.show", Map.of("id", 42)); // /tasks/42
+```
+
+`router.url(name)` works for routes without placeholders. Pass one map entry per
+placeholder for other routes. The router converts the values to strings and
+percent-encodes them as UTF-8 path segments. Unknown names, missing or extra
+parameters, and empty or dot segments throw `IllegalArgumentException`.
+Jetty's URI validation still applies to incoming requests, including its
+rejection of encoded slashes.
+
+Use `request.pathParam(name, parser)` when a handler needs a typed value. Pass a
+parser such as `Long::parseLong` or `LocalDate::parse`. When the parser throws a
+runtime exception or returns `null`, the application returns HTTP `400` with
+`Invalid path parameter: <name>` as the response body. Use
+`request.pathParam(name)` to read the decoded string.
+
+## Register resource routes
+
+Implement `ResourceController` and pass an instance along with the collection
+path, name prefix, and member parameter. Register resources on the router or
+inside a group to apply its prefix and middleware to every action.
+
+```java
+router.resource("/tasks", "tasks", "id", taskController);
+String editPath = router.url("tasks.edit", Map.of("id", 42));
+```
+
+| Method | Path | Controller action and route name |
+| --- | --- | --- |
+| GET | `/tasks` | `index`, `tasks.index` |
+| GET | `/tasks/create` | `create`, `tasks.create` |
+| POST | `/tasks` | `store`, `tasks.store` |
+| GET | `/tasks/{id}` | `show`, `tasks.show` |
+| GET | `/tasks/{id}/edit` | `edit`, `tasks.edit` |
+| PUT and PATCH | `/tasks/{id}` | `update`, `tasks.update` |
+| DELETE | `/tasks/{id}` | `destroy`, `tasks.destroy` |
+
+Route names are unique across the router. Resource actions participate in the
+same duplicate method and path checks as explicit registrations. Literal paths
+such as `/tasks/create` take precedence over parameterized paths.
+
 ## Render and submit an Inertia page
 
 Register browser routes in a group using `inertia.middleware()`. Return
