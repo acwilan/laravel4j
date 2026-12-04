@@ -10,6 +10,9 @@ on:
       release-version:
         type: string
         default: ''
+      published-version:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -34,9 +37,23 @@ jobs:
           ./mvnw -B -ntp org.codehaus.mojo:versions-maven-plugin:2.25.3:set
           -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
       - name: Build framework and generate starter
+        if: inputs.published-version == ''
         run: |
           ./mvnw -B -ntp install
           java -jar cli/target/laravel4j-cli.jar new demo
+      - name: Generate starter with the published CLI
+        if: inputs.published-version != ''
+        working-directory: ${{ runner.temp }}
+        env:
+          PUBLISHED_VERSION: ${{ inputs.published-version }}
+        run: |
+          export MAVEN_OPTS="${MAVEN_OPTS:+$MAVEN_OPTS }-Dmaven.repo.local=$RUNNER_TEMP/published-m2"
+          echo "MAVEN_OPTS=$MAVEN_OPTS" >> "$GITHUB_ENV"
+          "$GITHUB_WORKSPACE/mvnw" -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.7.0:copy \
+            -Dartifact="io.github.acwilan.laravel4j:laravel4j-cli:$PUBLISHED_VERSION" \
+            -DoutputDirectory="$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          java -jar "laravel4j-cli-$PUBLISHED_VERSION.jar" new demo
       - name: Start PostgreSQL
         working-directory: demo
         run: docker compose up -d --wait
@@ -48,6 +65,14 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:browser
+      - name: Retain verified launcher for the GitHub release
+        if: inputs.published-version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: published-launcher
+          path: laravel4j-cli-${{ inputs.published-version }}.jar
+          if-no-files-found: error
+          overwrite: true
       - name: Stop PostgreSQL
         if: always() && hashFiles('demo/compose.yaml') != ''
         working-directory: demo

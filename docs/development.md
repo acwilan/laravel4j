@@ -132,9 +132,15 @@ git push origin refs/tags/v0.1.0
 ```
 
 CI uses the tag's version for the whole reactor and for the CLI's generated
-projects. After Maven Central confirms publication, the workflow opens a PR
-against `main` to sync the reactor to the released version with `-SNAPSHOT`
-appended. For example, `v1.2.3` produces a PR for `1.2.3-SNAPSHOT`. If `main`
+projects. After Maven Central confirms publication, a separate job downloads
+the launcher into an empty Maven cache, generates a starter, and builds,
+migrates, and tests it using the public artifacts. The workflow then attaches
+the verified executable JAR and its SHA-256 checksum to the GitHub release
+for that tag.
+
+The workflow also opens a PR against `main` to sync the reactor to the released
+version with `-SNAPSHOT` appended. For example, `v1.2.3` produces a PR for
+`1.2.3-SNAPSHOT`. If `main`
 already has that version, the workflow skips the PR. Review and merge the PR
 to switch subsequent nightlies to the new version. If GitHub asks for approval,
 select **Approve workflows to run** on the PR to start its checks.
@@ -146,8 +152,10 @@ If the deployment is still publishing, wait for it to finish. If it is already
 published, verify the published artifacts. A source or build fix requires a new
 commit and a new release tag. Published versions are immutable.
 
-If only the snapshot PR job fails, rerun the failed job after fixing its
-GitHub permissions. That job can reuse an existing branch or PR for the same tag.
+If the public verification, launcher, or snapshot PR job fails after Maven
+Central publishes the release, fix the cause and rerun the failed jobs. The
+launcher job resumes a draft release and reuses uploaded assets. The snapshot
+PR job can reuse an existing branch or PR for the same tag.
 
 ### Verify the published CLI and starter
 
@@ -197,3 +205,10 @@ To run the full smoke test in the downloaded starter, start PostgreSQL with
 `docker compose up -d --wait` and repeat the final Maven command with
 `-Pfeature-tests`. Run `npx playwright install chromium` and
 `npm run test:browser`, then stop PostgreSQL with `docker compose down`.
+
+For a release with upgrade instructions, repeat the checks on an existing
+app built with the previous supported version. Use a test database with at least
+one existing task and a starter with a local customization. After following the
+[application upgrade steps](application-guide.md#upgrade-an-existing-preview-app),
+check that the task and customization are present and that the app still starts
+against the same database.

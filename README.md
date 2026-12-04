@@ -6,6 +6,11 @@ routes, typed PostgreSQL queries, SQL migrations, validation, and Inertia + Reac
 
 ## Generate and run an app
 
+For a tagged release, download its `laravel4j-cli-<version>.jar` from
+[GitHub Releases](https://github.com/acwilan/laravel4j/releases) and use
+`java -jar laravel4j-cli-<version>.jar new demo` with the downloaded filename.
+The generated app resolves its framework dependencies from Maven Central.
+
 Use Java 25, Node.js 24 with npm, and Docker Compose. From the framework checkout:
 
 ```sh
@@ -48,7 +53,7 @@ try (var app = Application.start("127.0.0.1", 8080, router)) {
 ## Developer documentation
 
 - [Application guide](docs/application-guide.md) covers routes, Inertia forms,
-  database migrations, and testing a generated app.
+  database migrations, supported runtimes, and upgrading a generated app.
 - [Contributor guide](docs/development.md) covers framework modules, starter
   template changes, and the end-to-end verification workflow. It also explains
   [how to publish and verify releases](docs/development.md#publish-laravel4j).

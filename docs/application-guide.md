@@ -4,6 +4,53 @@ Start with the [README quickstart](../README.md#generate-and-run-an-app) to
 generate and run the Tasks app. The examples below use the generated `demo`
 project and its `example.tasks` Java package.
 
+## Supported runtimes
+
+| Component | Supported version | Used for |
+| --- | --- | --- |
+| Java | 25 | Running the launcher and application, and building with the project's Maven wrapper |
+| Node.js | 24 with npm | Installing dependencies and building the starter's frontend assets |
+| PostgreSQL | 18 | Running and testing the Tasks starter |
+
+The packaged application serves its built frontend from the JAR. The starter's
+browser tests use the Chromium version installed by its locked Playwright dependency.
+
+## API stability and upgrades
+
+Laravel4j is in developer preview while its version starts with `0`. Pin an
+exact version and check the [release notes](https://github.com/acwilan/laravel4j/releases)
+before upgrading, since preview releases can change documented APIs. From `1.0.0`,
+Laravel4j follows [Semantic Versioning](https://semver.org/) for documented
+framework APIs and CLI commands. Generated source files belong to your app.
+Changes to later starter templates can be applied selectively to an existing app.
+
+### Upgrade an existing preview app
+
+1. Work on a branch and use a test database with representative application data.
+   Review the target release notes for API, runtime, or migration changes.
+2. In the app's `pom.xml`, set `<laravel4j.version>` to the target version, such
+   as `0.1.0` when moving off `0.1.0-SNAPSHOT`. That property controls both the
+   imported framework POM and the framework dependency. For a published release,
+   Maven resolves them from Central. For a source checkout or a published
+   snapshot, use the corresponding [local install](development.md#verify-a-fresh-generated-app)
+   or [snapshot repository](development.md#verify-the-published-cli-and-starter).
+3. Apply any release-specific source changes and add a new Flyway migration for
+   any schema changes. Keep the application's source and previously applied
+   migrations in place.
+4. Build, migrate, and test against the same database. Confirm representative
+   data still loads after restarting the app.
+
+```sh
+./mvnw package
+java -jar target/demo.jar migrate
+./mvnw verify -Pfeature-tests
+npx playwright install chromium
+npm run test:browser
+```
+
+The launcher generates new apps. To adopt a change from a later starter, generate
+a scratch app with the new launcher and compare the relevant files with your app.
+
 ## Find the application code
 
 | File in the generated app | Purpose |
