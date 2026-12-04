@@ -163,6 +163,60 @@ Route names are unique across the router. Resource actions participate in the
 same duplicate method and path checks as explicit registrations. Literal paths
 such as `/tasks/create` take precedence over parameterized paths.
 
+## Read query parameters and request bodies
+
+`request.query()` reads the URL query string. `request.form()` reads the fields
+in an `application/x-www-form-urlencoded` or `multipart/form-data` body. Both
+return immutable maps of field names to lists of values. Repeated values stay
+in the order the client sent them, and blank values are empty strings. Query
+parameters and URL-encoded form data use UTF-8, as do multipart text fields.
+
+For a multipart form, `request.files()` groups uploads by field name in an
+immutable map of lists. Each `UploadedFile` exposes `filename()`, optional
+`contentType()`, `size()` in bytes, and a copy of its contents via `bytes()`.
+The filename and media type come from the client. Use application-generated
+names when saving uploads. A single multipart parse serves both `form()` and
+`files()`.
+
+| Input | Limit |
+| --- | --- |
+| Query string | 8,192 characters and 1,000 parameters |
+| URL-encoded form | 1 MiB and 1,000 fields |
+| Multipart form | 4 MiB total, 2 MiB per file, 128 parts, and 8 KiB of headers per part |
+| JSON body | 1 MiB |
+
+Each repeated value counts toward the field or parameter limit. Bodies are
+bounded even without a `Content-Length` header. Malformed input receives
+HTTP `400`, body and upload limits receive `413`, query limits receive `414`,
+and an unsupported body media type receives `415`. Jetty also applies its HTTP
+request limits before routing.
+
+## Validate input for a JSON endpoint
+
+Inject a shared `Validation` instance and call `validate(input)` after decoding
+the input. It uses Jakarta Bean Validation annotations on the input type.
+Valid input returns to the handler for normal processing.
+
+```java
+router.post("/api/tasks", request -> {
+    TaskInput input = validation.validate(request.json(TaskInput.class));
+    tasks.create(input);
+    return Response.empty(201);
+});
+```
+
+An invalid input returns HTTP `422` with `Content-Type: application/json`. The
+`errors` object maps each Bean Validation property path to an array of messages.
+
+```json
+{
+  "message": "The given data was invalid.",
+  "errors": {
+    "title": ["Enter a title."]
+  }
+}
+```
+
 ## Render and submit an Inertia page
 
 Register browser routes in a group using `inertia.middleware()`. Return
@@ -177,15 +231,14 @@ For a form like the starter's task editor, follow the existing create handler.
 2. Call `validation.errors(input)` to get field messages from Jakarta Bean
    Validation annotations.
 3. If validation fails, return `inertia.invalid(request, "/tasks/new", errors)`.
-   The adapter stores the errors in the session and redirects to the form.
+   The adapter returns a `303` redirect and flashes the errors for one page visit.
 4. Save valid input through the repository, then return
    `inertia.redirect(request, "/tasks")`.
 
 The browser sends the page's `csrfToken` prop in the `X-CSRF-Token` header when
 submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
-receives `403`. Malformed JSON receives `400`, while a body with an unsupported
-content type receives `415`. The JSON reader accepts up to 1 MiB per body.
+receives `403`.
 
 ## Change the schema and rebuild
 
