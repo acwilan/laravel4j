@@ -50,6 +50,7 @@ try (var app = Application.start("127.0.0.1", 8080, router)) {
 - [Application guide](docs/application-guide.md) covers routes, Inertia forms,
   database migrations, and testing a generated app.
 - [Contributor guide](docs/development.md) covers framework modules, starter
-  template changes, and the end-to-end verification workflow.
+  template changes, and the end-to-end verification workflow. It also explains
+  [how to publish and verify releases](docs/development.md#publish-laravel4j).
 - [Roadmap](ROADMAP.md) tracks current capabilities, proposed milestones, and
   parity with Laravel PHP.
