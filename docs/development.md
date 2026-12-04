@@ -107,6 +107,9 @@ generated app before deploying.
    In `maven-release`, store the output of
    `gpg --armor --export-secret-keys <fingerprint>` as `MAVEN_GPG_KEY` and the
    key's passphrase as `MAVEN_GPG_PASSPHRASE`.
+4. Under **Settings → Actions → General → Workflow permissions**, enable
+   **Allow GitHub Actions to create and approve pull requests** so the release
+   workflow can open the snapshot version PR.
 
 ### Publish a nightly snapshot
 
@@ -129,9 +132,12 @@ git push origin refs/tags/v0.1.0
 ```
 
 CI uses the tag's version for the whole reactor and for the CLI's generated
-projects. The POMs on `main` retain their development version. Update those
-POMs to the next `-SNAPSHOT` version in a separate commit when starting the
-next development cycle.
+projects. After Maven Central confirms publication, the workflow opens a PR
+against `main` to sync the reactor to the released version with `-SNAPSHOT`
+appended. For example, `v1.2.3` produces a PR for `1.2.3-SNAPSHOT`. If `main`
+already has that version, the workflow skips the PR. Review and merge the PR
+to switch subsequent nightlies to the new version. If GitHub asks for approval,
+select **Approve workflows to run** on the PR to start its checks.
 
 Check the GitHub Actions run and the deployment in Central Portal. If a run
 fails, check the deployment status and validation details before rerunning it.
@@ -139,6 +145,9 @@ Rerun the failed job after a transient failure or after correcting credentials.
 If the deployment is still publishing, wait for it to finish. If it is already
 published, verify the published artifacts. A source or build fix requires a new
 commit and a new release tag. Published versions are immutable.
+
+If only the snapshot PR job fails, rerun the failed job after fixing its
+GitHub permissions. That job can reuse an existing branch or PR for the same tag.
 
 ### Verify the published CLI and starter
 

@@ -100,3 +100,52 @@ jobs:
           MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: ./mvnw -B -ntp -Ppublication-artifacts,release-signing,central deploy
+
+  snapshot-pr:
+    needs: [prepare, publish]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Sync the snapshot version on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          snapshot_version="${RELEASE_VERSION}-SNAPSHOT"
+          branch="codex/sync-snapshot-v${RELEASE_VERSION}"
+          ./mvnw -B -ntp org.codehaus.mojo:versions-maven-plugin:2.25.3:set \
+            -DnewVersion="$snapshot_version" -DgenerateBackupPoms=false
+          if git diff --quiet -- ':(glob)**/pom.xml'; then
+            echo "main already uses $snapshot_version."
+            exit 0
+          fi
+
+          existing_pr=$(gh pr list --head "$branch" --base main --state all --json url --jq '.[0].url // empty')
+          if [[ -n "$existing_pr" ]]; then
+            echo "Snapshot PR already exists at $existing_pr."
+            exit 0
+          fi
+
+          existing_branch=$(git ls-remote origin "refs/heads/$branch")
+          if [[ -z "$existing_branch" ]]; then
+            git switch -c "$branch"
+            git add -- ':(glob)**/pom.xml'
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore(release): sync snapshot to $snapshot_version"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+
+          gh pr create --base main --head "$branch" \
+            --title "chore(release): sync snapshot to $snapshot_version" \
+            --body "Maven Central published v${RELEASE_VERSION}. This updates the framework Maven reactor to $snapshot_version."
