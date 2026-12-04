@@ -30,6 +30,13 @@
                     <include>.mvn/wrapper/maven-wrapper.properties</include>
                 </includes>
             </resource>
+            <resource>
+                <directory>${maven.multiModuleProjectDirectory}</directory>
+                <targetPath>META-INF</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                </includes>
+            </resource>
         </resources>
         <plugins>
             <plugin>
