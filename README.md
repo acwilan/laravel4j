@@ -45,11 +45,11 @@ try (var app = Application.start("127.0.0.1", 8080, router)) {
   packages Vite assets in the executable JAR and uses jOOQ, HikariCP, and Flyway
   for PostgreSQL.
 
-See the [roadmap](ROADMAP.md) for current capabilities, proposed milestones,
-and the comparison with Laravel PHP.
+## Developer documentation
 
-## Verify the framework
-
-`./mvnw verify` runs the core and Inertia HTTP tests. CI also generates a fresh
-starter, builds it independently, and runs its HTTP and Chromium tests against
-PostgreSQL 18. The generated README has the corresponding local commands.
+- [Application guide](docs/application-guide.md) covers routes, Inertia forms,
+  database migrations, and testing a generated app.
+- [Contributor guide](docs/development.md) covers framework modules, starter
+  template changes, and the end-to-end verification workflow.
+- [Roadmap](ROADMAP.md) tracks current capabilities, proposed milestones, and
+  parity with Laravel PHP.
