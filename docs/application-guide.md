@@ -51,6 +51,39 @@ npm run test:browser
 The launcher generates new apps. To adopt a change from a later starter, generate
 a scratch app with the new launcher and compare the relevant files with your app.
 
+## Sessions
+
+Applications use in-memory sessions by default. Sessions track clients by an
+HTTP-only, SameSite=Lax cookie and expire after 30 minutes of inactivity.
+
+To share sessions across instances, give each instance a PostgreSQL
+`javax.sql.DataSource` pointing at the same database and schema. Include the
+PostgreSQL JDBC driver in the application. Jetty creates its `JettySessions`
+table and indexes at startup, so the database role needs schema creation
+privileges for initial setup. Use a separate schema or database for each
+independent application and restrict writes to trusted application roles.
+Session attributes and their contents must be Java-serializable and compatible
+across instances. The application owns the data source and closes it after
+the server stops.
+
+```java
+var sessions = SessionStore.postgres(dataSource);
+var app = Application.start(host, port, providers, sessions);
+```
+
+The same overload accepts a `Router` in place of providers. Jetty saves
+session changes in PostgreSQL and evicts idle local copies at request exit.
+Concurrent requests on different instances can overwrite each other's
+attribute changes.
+
+After verifying credentials, call `request.renewSessionId()`, then store the
+authenticated user ID with `request.session().put("userId", userId)`. Renewal
+keeps session attributes, including the Inertia CSRF token. On logout, call
+`request.existingSession().ifPresent(Session::invalidate)` to discard all
+attributes and revoke the cookie's session ID. The next Inertia page issues a
+fresh token. Unsafe requests must send the active session's token in
+`X-CSRF-Token`.
+
 ## Find the application code
 
 | File in the generated app | Purpose |

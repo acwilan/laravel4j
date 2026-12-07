@@ -30,6 +30,12 @@ Run `./mvnw -pl core -am test` for core changes or
 `./mvnw -pl inertia -am test` for adapter changes. Both modules exercise HTTP
 against embedded Jetty on an available local port.
 
+To run the two-instance session tests, point `SESSION_TEST_DB_URL` at a
+dedicated PostgreSQL 18 test database, set `DB_USER` and `DB_PASSWORD`, and
+run `./mvnw -pl inertia -am test`. The suite creates Jetty's session table and
+exercises expiration, renewal, logout, CSRF, and validation flash over HTTP.
+CI runs it against the starter's Compose database.
+
 Use AssertJ for Java assertions and Playwright's `expect` for browser assertions.
 Mark setup, the action under test, and assertions with `Given`, `When`, and
 `Then` comments. Keep one action in `When` where possible. A sequence belongs

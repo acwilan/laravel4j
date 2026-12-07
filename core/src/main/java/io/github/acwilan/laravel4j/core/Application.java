@@ -32,11 +32,20 @@ public final class Application implements AutoCloseable {
     }
 
     public static Application start(String host, int port, Router router) throws Exception {
-        return start(host, port, router, List.of());
+        return start(host, port, router, SessionStore.inMemory());
+    }
+
+    public static Application start(String host, int port, Router router, SessionStore store) throws Exception {
+        return start(host, port, router, List.of(), store);
     }
 
     /** Registers every provider, then boots every provider, in list order. */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers) throws Exception {
+        return start(host, port, providers, SessionStore.inMemory());
+    }
+
+    public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store)
+            throws Exception {
         List<ServiceProvider> configured = List.copyOf(providers);
         List<ServiceProvider> registered = new ArrayList<>();
         try {
@@ -49,14 +58,14 @@ public final class Application implements AutoCloseable {
             for (ServiceProvider provider : configured) {
                 provider.boot(router);
             }
-            return start(host, port, router, configured);
+            return start(host, port, router, configured, store);
         } catch (Exception | Error failure) {
             closeProviders(registered, failure);
             throw failure;
         }
     }
 
-    private static Application start(String host, int port, Router router, List<ServiceProvider> providers)
+    private static Application start(String host, int port, Router router, List<ServiceProvider> providers, SessionStore store)
             throws Exception {
         var threads = new QueuedThreadPool();
         threads.setVirtualThreadsExecutor(new VirtualThreadPool());
@@ -70,6 +79,7 @@ public final class Application implements AutoCloseable {
 
         var context = new ServletContextHandler("/", ServletContextHandler.SESSIONS);
         var sessions = context.getSessionHandler();
+        store.configure(sessions);
         sessions.setSessionTrackingModes(Set.of(SessionTrackingMode.COOKIE));
         sessions.setHttpOnly(true);
         sessions.setSameSite(HttpCookie.SameSite.LAX);

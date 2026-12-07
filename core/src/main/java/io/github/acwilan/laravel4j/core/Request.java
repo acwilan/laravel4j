@@ -66,6 +66,12 @@ public final class Request {
         return new Session(servletRequest.getSession());
     }
 
+    /** Issues a fresh cookie for the current session while preserving its attributes. */
+    public void renewSessionId() {
+        servletRequest.getSession();
+        servletRequest.changeSessionId();
+    }
+
     public Optional<Session> existingSession() {
         return Optional.ofNullable(servletRequest.getSession(false)).map(Session::new);
     }

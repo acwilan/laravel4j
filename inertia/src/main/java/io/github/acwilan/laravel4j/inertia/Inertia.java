@@ -7,6 +7,7 @@ import io.github.acwilan.laravel4j.core.Middleware;
 import io.github.acwilan.laravel4j.core.Request;
 import io.github.acwilan.laravel4j.core.Response;
 
+import java.io.Serializable;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -156,7 +157,7 @@ public final class Inertia {
     private record Page(String component, Map<String, Object> props, String url, String version) {
     }
 
-    private record ValidationErrors(String destination, String bag, Map<String, String> errors) {
+    private record ValidationErrors(String destination, String bag, Map<String, String> errors) implements Serializable {
         Map<String, ?> pageErrors() {
             return bag.isEmpty() ? errors : Map.of(bag, errors);
         }
