@@ -84,6 +84,32 @@ attributes and revoke the cookie's session ID. The next Inertia page issues a
 fresh token. Unsafe requests must send the active session's token in
 `X-CSRF-Token`.
 
+## Session authentication
+
+Apply the SQL from the core JAR resource
+`io/github/acwilan/laravel4j/core/session-auth.sql` in an application migration.
+Construct `new SessionAuth(dataSource)` with the PostgreSQL data source. To share
+authenticated sessions, configure `SessionStore.postgres(dataSource)` on each
+application instance.
+
+Register sign-up, sign-in, and sign-out as POST routes inside the Inertia
+middleware group. Submit the active `X-CSRF-Token` on each request.
+
+- Validate registration fields and password policy in the route before calling
+  `auth.register(request, email, password)`. The service strips surrounding
+  whitespace and lowercases email addresses. An empty result means the email
+  already exists. A successful registration signs the user in.
+- Call `auth.signIn(request, email, password)` and show a generic credential error
+  on an empty result. Successful registration and sign-in rotate the session ID.
+- Call `auth.signOut(request)` and redirect to a public page. The next Inertia
+  page supplies a fresh CSRF token.
+
+Nest guarded routes inside the middleware group with
+`routes.group("/account", auth.requireUser(guest), account -> { ... })`.
+The `guest` handler can return a redirect to the sign-in page or a 401 response.
+Use `auth.currentUser(request)` to read the current account ID and email. A guest
+lookup returns empty without creating a session.
+
 ## Password hashing and application encryption
 
 Both APIs are in `io.github.acwilan.laravel4j.core`. When setting a password,

@@ -5,6 +5,7 @@ import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Json;
 import io.github.acwilan.laravel4j.core.Response;
 import io.github.acwilan.laravel4j.core.Router;
+import io.github.acwilan.laravel4j.core.SessionAuth;
 import io.github.acwilan.laravel4j.core.SessionStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -15,6 +16,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Map;
+import java.util.UUID;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,6 +108,87 @@ final class PostgresSessionTest {
         }
     }
 
+    @Test
+    void authenticatesAcrossInstancesAndRevokesTheSessionOnSignOut() throws Exception {
+        // Given
+        try (var schema = SessionAuth.class.getResourceAsStream("session-auth.sql");
+             var connection = database.getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute(new String(schema.readAllBytes(), UTF_8)
+                    .replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"));
+        }
+        String email = UUID.randomUUID() + "@example.test";
+        try (var first = start(email); var second = start(email); var client = HttpClient.newHttpClient()) {
+            var guest = send(client, first, "/", null, null);
+            String original = cookie(guest);
+            String token = token(guest);
+            var beforeRegistration = send(client, second, "/account", original, null);
+            var registered = send(client, first, "/register", original, token);
+            String registeredCookie = cookie(registered);
+            var registeredAccount = send(client, second, "/account", registeredCookie, null);
+            var duplicate = send(client, second, "/register", registeredCookie, token);
+            send(client, second, "/logout", registeredCookie, token);
+            var signInPage = send(client, first, "/", null, null);
+            String guestCookie = cookie(signInPage);
+            String signInToken = token(signInPage);
+            var invalid = send(client, second, "/invalid", guestCookie, signInToken);
+            var unknown = send(client, second, "/unknown", guestCookie, signInToken);
+
+            // When
+            var signedIn = send(client, second, "/login", guestCookie, signInToken);
+            String authenticated = cookie(signedIn);
+            var stale = send(client, first, "/account", guestCookie, null);
+            var current = send(client, first, "/account", authenticated, null);
+            var csrfRejected = send(client, first, "/logout", authenticated, null);
+            var signedOut = send(client, first, "/logout", authenticated, signInToken);
+            var revoked = send(client, second, "/account", authenticated, null);
+
+            // Then
+            assertThat(beforeRegistration.statusCode()).isEqualTo(401);
+            assertThat(registered.statusCode()).isEqualTo(201);
+            assertThat(registeredCookie).isNotEqualTo(original);
+            assertThat(registeredAccount.body()).isEqualTo(email);
+            assertThat(duplicate.statusCode()).isEqualTo(409);
+            assertThat(invalid.statusCode()).isEqualTo(401);
+            assertThat(unknown.statusCode()).isEqualTo(invalid.statusCode());
+            assertThat(invalid.headers().firstValue("Set-Cookie")).isEmpty();
+            assertThat(signedIn.statusCode()).isEqualTo(204);
+            assertThat(authenticated).isNotEqualTo(guestCookie);
+            assertThat(stale.statusCode()).isEqualTo(401);
+            assertThat(current.statusCode()).isEqualTo(200);
+            assertThat(current.body()).isEqualTo(email);
+            assertThat(csrfRejected.statusCode()).isEqualTo(403);
+            assertThat(signedOut.statusCode()).isEqualTo(204);
+            assertThat(revoked.statusCode()).isEqualTo(401);
+        }
+    }
+
+    private Application start(String email) throws Exception {
+        var router = new Router();
+        var inertia = new Inertia("current", "Accounts", "");
+        var auth = new SessionAuth(database);
+        char[] password = "example-password".toCharArray();
+        router.group("/", inertia.middleware(), routes -> {
+            routes.get("/", inertia.render("Index", Map.of()));
+            routes.post("/register", request -> Response.empty(
+                    auth.register(request, " " + email.toUpperCase(java.util.Locale.ROOT), password).isPresent()
+                            ? 201 : 409));
+            routes.post("/login", request -> Response.empty(
+                    auth.signIn(request, email, password).isPresent() ? 204 : 401));
+            routes.post("/invalid", request -> Response.empty(
+                    auth.signIn(request, email, "incorrect".toCharArray()).isPresent() ? 204 : 401));
+            routes.post("/unknown", request -> Response.empty(
+                    auth.signIn(request, "unknown-" + email, password).isPresent() ? 204 : 401));
+            routes.post("/logout", request -> {
+                auth.signOut(request);
+                return Response.empty(204);
+            });
+            routes.group("/account", auth.requireUser(request -> Response.empty(401)), account ->
+                    account.get("/", request -> Response.text(200, auth.currentUser(request).orElseThrow().email())));
+        });
+        return Application.start("127.0.0.1", 0, router, SessionStore.postgres(database));
+    }
+
     private Application start() throws Exception {
         var router = new Router();
         var inertia = new Inertia("current", "Sessions", "");
@@ -134,7 +217,7 @@ final class PostgresSessionTest {
         if (token != null) {
             request.header("X-CSRF-Token", token);
         }
-        if (!path.equals("/")) {
+        if (!path.equals("/") && !path.equals("/account")) {
             request.POST(HttpRequest.BodyPublishers.noBody());
         }
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
