@@ -34,6 +34,11 @@ record Settings(String host, int port, Database database, int poolSize, Mail mai
 
     record Mail(String origin, String host, int port, String from, String username, String password,
                 boolean startTls) {
+        @Override
+        public String toString() {
+            return "Mail[redacted]";
+        }
+
         static Mail from(Environment environment) {
             String username = environment.getOrDefault("SMTP_USERNAME", "", Function.identity());
             boolean startTls = environment.getOrDefault("SMTP_STARTTLS", "false", value -> switch (value) {
@@ -61,15 +66,15 @@ record Settings(String host, int port, Database database, int poolSize, Mail mai
             }
             return uri.getScheme() + "://" + uri.getRawAuthority();
         }
-
-        @Override
-        public String toString() {
-            return "Mail[redacted]";
-        }
     }
 
     record Database(String jdbcUrl, String user, String password) {
         private static final String JDBC_PREFIX = "jdbc:postgresql:";
+
+        @Override
+        public String toString() {
+            return "Database[redacted]";
+        }
 
         static Database from(Environment environment) {
             return new Database(
@@ -101,11 +106,6 @@ record Settings(String host, int port, Database database, int poolSize, Mail mai
             // Validate escapes here so the driver cannot log a malformed URL during startup.
             URLDecoder.decode(value.substring(JDBC_PREFIX.length()), StandardCharsets.UTF_8);
             return value;
-        }
-
-        @Override
-        public String toString() {
-            return "Database[redacted]";
         }
     }
 }

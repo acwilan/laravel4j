@@ -39,28 +39,6 @@ public final class AccountLinks {
         }
     }
 
-    private Optional<String> issue(String email, String purpose, int minutes) throws SQLException {
-        byte[] secret = new byte[32];
-        RANDOM.nextBytes(secret);
-        try (var connection = database.getConnection();
-             var insert = connection.prepareStatement("""
-                     INSERT INTO laravel4j_account_links (digest, user_id, purpose, session_version, expires_at)
-                     SELECT ?, id, ?, session_version, CURRENT_TIMESTAMP + (? * interval '1 minute')
-                     FROM laravel4j_users WHERE email = ? AND (? = 'reset' OR email_verified_at IS NULL)
-                     ON CONFLICT (user_id, purpose) DO UPDATE SET digest = EXCLUDED.digest,
-                         session_version = EXCLUDED.session_version, expires_at = EXCLUDED.expires_at
-                     """)) {
-            insert.setBytes(1, digest(secret));
-            insert.setString(2, purpose);
-            insert.setInt(3, minutes);
-            insert.setString(4, SessionAuth.normalize(email));
-            insert.setString(5, purpose);
-            return insert.executeUpdate() == 1
-                    ? Optional.of(Base64.getUrlEncoder().withoutPadding().encodeToString(secret))
-                    : Optional.empty();
-        }
-    }
-
     public boolean resetPassword(String token, char[] password) throws SQLException {
         byte[] digest = parse(token);
         if (digest == null || password.length == 0) {
@@ -99,6 +77,28 @@ public final class AccountLinks {
                      """)) {
             update.setBytes(1, digest);
             return update.executeUpdate() == 1;
+        }
+    }
+
+    private Optional<String> issue(String email, String purpose, int minutes) throws SQLException {
+        byte[] secret = new byte[32];
+        RANDOM.nextBytes(secret);
+        try (var connection = database.getConnection();
+             var insert = connection.prepareStatement("""
+                     INSERT INTO laravel4j_account_links (digest, user_id, purpose, session_version, expires_at)
+                     SELECT ?, id, ?, session_version, CURRENT_TIMESTAMP + (? * interval '1 minute')
+                     FROM laravel4j_users WHERE email = ? AND (? = 'reset' OR email_verified_at IS NULL)
+                     ON CONFLICT (user_id, purpose) DO UPDATE SET digest = EXCLUDED.digest,
+                         session_version = EXCLUDED.session_version, expires_at = EXCLUDED.expires_at
+                     """)) {
+            insert.setBytes(1, digest(secret));
+            insert.setString(2, purpose);
+            insert.setInt(3, minutes);
+            insert.setString(4, SessionAuth.normalize(email));
+            insert.setString(5, purpose);
+            return insert.executeUpdate() == 1
+                    ? Optional.of(Base64.getUrlEncoder().withoutPadding().encodeToString(secret))
+                    : Optional.empty();
         }
     }
 

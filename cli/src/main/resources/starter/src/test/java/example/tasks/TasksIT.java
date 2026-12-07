@@ -161,37 +161,6 @@ final class TasksIT {
         }
     }
 
-    private static void assertInvalidLink(RunningApp guest, String path) throws Exception {
-        assertThat(page(guest.visit(path).body()).at("/props/errors/token").asText())
-                .isEqualTo("This link is invalid or has expired.");
-    }
-
-    private static Application startWithMail(MailSink mail) throws Exception {
-        var database = new DatabaseProvider(Settings.Database.from(Environment.system()), 2);
-        return Application.start("127.0.0.1", 0,
-                List.of(database, new WebProvider(database, "https://tasks.example.test", mail)));
-    }
-
-    private static final class MailSink implements Mailer {
-        private final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
-
-        @Override
-        public void send(String recipient, String subject, String body) {
-            messages.add(body);
-        }
-
-        String link(String path) throws InterruptedException {
-            var body = messages.poll(5, TimeUnit.SECONDS);
-            if (body == null) {
-                return fail("Expected account email");
-            }
-            var prefix = "https://tasks.example.test" + path + "#";
-            return body.lines().filter(line -> line.startsWith(prefix)).findFirst()
-                    .map(line -> URI.create(line).getFragment())
-                    .orElseGet(() -> fail("Expected an account link at " + path));
-        }
-    }
-
     @Test
     void rejectsTaskCreationWithoutCsrf() throws Exception {
         // Given
@@ -301,6 +270,37 @@ final class TasksIT {
             assertThat(update.statusCode()).isEqualTo(404);
             assertThat(delete.statusCode()).isEqualTo(404);
             assertThat(findTask(owner.visit("/tasks"), title).path("completed").asBoolean()).isFalse();
+        }
+    }
+
+    private static void assertInvalidLink(RunningApp guest, String path) throws Exception {
+        assertThat(page(guest.visit(path).body()).at("/props/errors/token").asText())
+                .isEqualTo("This link is invalid or has expired.");
+    }
+
+    private static Application startWithMail(MailSink mail) throws Exception {
+        var database = new DatabaseProvider(Settings.Database.from(Environment.system()), 2);
+        return Application.start("127.0.0.1", 0,
+                List.of(database, new WebProvider(database, "https://tasks.example.test", mail)));
+    }
+
+    private static final class MailSink implements Mailer {
+        private final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
+
+        @Override
+        public void send(String recipient, String subject, String body) {
+            messages.add(body);
+        }
+
+        String link(String path) throws InterruptedException {
+            var body = messages.poll(5, TimeUnit.SECONDS);
+            if (body == null) {
+                return fail("Expected account email");
+            }
+            var prefix = "https://tasks.example.test" + path + "#";
+            return body.lines().filter(line -> line.startsWith(prefix)).findFirst()
+                    .map(line -> URI.create(line).getFragment())
+                    .orElseGet(() -> fail("Expected an account link at " + path));
         }
     }
 
@@ -416,6 +416,15 @@ final class TasksIT {
             }
         }
 
+        @Override
+        public void close() throws InterruptedException {
+            try (client) {
+                if (process != null) {
+                    stop(process);
+                }
+            }
+        }
+
         String register() throws Exception {
             String email = UUID.randomUUID() + "@example.test";
             authenticate("/register", email);
@@ -452,15 +461,6 @@ final class TasksIT {
 
         private HttpResponse<String> send(HttpRequest request) throws Exception {
             return client.send(request, HttpResponse.BodyHandlers.ofString());
-        }
-
-        @Override
-        public void close() throws InterruptedException {
-            try (client) {
-                if (process != null) {
-                    stop(process);
-                }
-            }
         }
     }
 }

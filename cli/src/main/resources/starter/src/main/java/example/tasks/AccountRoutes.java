@@ -38,6 +38,11 @@ final class AccountRoutes implements AutoCloseable {
         this.mailer = mailer;
     }
 
+    @Override
+    public void close() {
+        delivery.shutdownNow();
+    }
+
     void register(Router router) {
         router.group("/", inertia.middleware(), routes -> {
             routes.get("/sign-in", inertia.render("Account/Form", Map.of("register", false)));
@@ -158,11 +163,6 @@ final class AccountRoutes implements AutoCloseable {
                 LOG.log(System.Logger.Level.WARNING, "Account email could not be delivered");
             }
         });
-    }
-
-    @Override
-    public void close() {
-        delivery.shutdownNow();
     }
 
     @FunctionalInterface

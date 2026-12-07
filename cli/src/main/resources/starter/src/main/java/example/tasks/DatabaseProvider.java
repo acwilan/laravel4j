@@ -32,6 +32,13 @@ final class DatabaseProvider implements ServiceProvider {
         tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
     }
 
+    @Override
+    public void close() {
+        if (database != null) {
+            database.close();
+        }
+    }
+
     AccountLinks links() {
         return new AccountLinks(database);
     }
@@ -42,12 +49,5 @@ final class DatabaseProvider implements ServiceProvider {
 
     SessionAuth auth() {
         return auth;
-    }
-
-    @Override
-    public void close() {
-        if (database != null) {
-            database.close();
-        }
     }
 }
