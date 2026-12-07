@@ -2,6 +2,7 @@ package example.tasks;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.github.acwilan.laravel4j.core.AccountLinks;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.SessionAuth;
 import org.jooq.SQLDialect;
@@ -31,18 +32,22 @@ final class DatabaseProvider implements ServiceProvider {
         tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
     }
 
+    @Override
+    public void close() {
+        if (database != null) {
+            database.close();
+        }
+    }
+
+    AccountLinks links() {
+        return new AccountLinks(database);
+    }
+
     Tasks tasks() {
         return tasks;
     }
 
     SessionAuth auth() {
         return auth;
-    }
-
-    @Override
-    public void close() {
-        if (database != null) {
-            database.close();
-        }
     }
 }

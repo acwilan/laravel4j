@@ -62,3 +62,22 @@ test('the packaged app supports the task lifecycle through Inertia', async ({ pa
     await expect(row).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-inertia-smoke', 'active');
 });
+
+test('verification links use the URL fragment and show rejected link errors', async ({ page }) => {
+    // Given
+    const token = 'A'.repeat(43);
+    await page.goto(`/verify-email#${token}`);
+    await expect(page).toHaveURL(/\/verify-email$/);
+
+    // When
+    const [verification] = await Promise.all([
+        page.waitForRequest(request => request.method() === 'POST'
+            && new URL(request.url()).pathname === '/verify-email'),
+        page.getByRole('button', { name: 'Verify email' }).click(),
+    ]);
+
+    // Then
+    expect(new URL(verification.url()).search).toBe('');
+    expect(verification.postDataJSON()).toEqual({ token });
+    await expect(page.getByRole('alert')).toHaveText('This link is invalid or has expired.');
+});

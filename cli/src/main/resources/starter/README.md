@@ -66,3 +66,26 @@ port 18080. Set `PLAYWRIGHT_PORT` if that port is in use.
 npx playwright install chromium
 npm run test:browser
 ```
+
+## Account email
+
+Run `docker compose --profile mail up -d` to start the local database and
+Mailpit. Open the captured messages at <http://127.0.0.1:8025>. Registration
+sends a verification email, and signed-in users can request a new link from
+**Email verification**. Existing accounts can use the same page. Users can
+continue managing tasks while their address awaits verification.
+
+Use **Forgot password?** on the sign-in page to request a reset. The confirmation
+is the same for every address. Reset links expire after 30 minutes, verification
+links expire after 60 minutes, and requesting a fresh link supersedes the previous
+one. Each link requires confirmation in the browser. A successful password reset
+revokes all current sign-ins for that account.
+
+Run `java -jar target/<app-name>.jar migrate` before serving an upgraded
+database. Configure `APP_URL` as the public HTTPS origin used in email links
+(the local default is `http://127.0.0.1:8080`). Configure `SMTP_HOST`,
+`SMTP_PORT`, and `MAIL_FROM` for your relay. The default local relay is
+`127.0.0.1:1025` with sender `tasks@example.test`. Set
+`SMTP_STARTTLS=true` for a relay that requires STARTTLS, and set
+`SMTP_USERNAME` and `SMTP_PASSWORD` if the relay authenticates clients.
+Delivery runs in the background. If delivery fails, request a fresh link.

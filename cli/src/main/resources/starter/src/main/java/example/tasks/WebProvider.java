@@ -12,11 +12,16 @@ import java.io.IOException;
 
 final class WebProvider implements ServiceProvider {
     private final DatabaseProvider database;
+    private final String origin;
+    private final Mailer mailer;
     private Validation validation;
+    private AccountRoutes accounts;
     private ViteAssets assets;
 
-    WebProvider(DatabaseProvider database) {
+    WebProvider(DatabaseProvider database, String origin, Mailer mailer) {
         this.database = database;
+        this.origin = origin;
+        this.mailer = mailer;
     }
 
     @Override
@@ -31,12 +36,16 @@ final class WebProvider implements ServiceProvider {
         var inertia = new Inertia(assets, "Tasks");
         var authorization = new Authorization<User, TaskPolicy.Ability>();
         authorization.register(Tasks.OwnedTask.class, new TaskPolicy());
-        new AccountRoutes(database.auth(), inertia).register(router);
+        accounts = new AccountRoutes(database.auth(), database.links(), inertia, origin, mailer);
+        accounts.register(router);
         new TaskRoutes(database.tasks(), inertia, validation, database.auth(), authorization).register(router);
     }
 
     @Override
     public void close() {
+        if (accounts != null) {
+            accounts.close();
+        }
         if (validation != null) {
             validation.close();
         }

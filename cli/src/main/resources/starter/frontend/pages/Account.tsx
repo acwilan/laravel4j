@@ -44,6 +44,7 @@ function AccountForm({ register, csrfToken }: Props) {
                     <Link href={register ? '/sign-in' : '/register'}>
                         {register ? 'Sign in' : 'Create account'}
                     </Link>
+                    {!register && <Link href="/forgot-password">Forgot password?</Link>}
                 </div>
             </form>
         </main>

@@ -31,6 +31,7 @@ export default function Index({ tasks, csrfToken }: Props) {
                 <h1>Tasks</h1>
                 <div className="row-actions">
                     <Link className="button primary" href="/tasks/new">New task</Link>
+                    <Link href="/email-status">Email verification</Link>
                     <button type="button" onClick={() => router.post('/sign-out', {}, {
                         headers: { 'X-CSRF-Token': csrfToken },
                     })}>Sign out</button>

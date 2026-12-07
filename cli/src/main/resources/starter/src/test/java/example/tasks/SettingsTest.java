@@ -49,6 +49,26 @@ final class SettingsTest {
         assertThat(settings.toString()).doesNotContain("url-secret", "test-password");
     }
 
+    @Test
+    void configuresMailWithAStablePublicOrigin() {
+        // Given
+        var environment = new Environment(Map.of(
+                "APP_URL", "https://tasks.example.test/", "SMTP_HOST", "relay.example.test",
+                "SMTP_PORT", "587", "SMTP_STARTTLS", "true", "SMTP_USERNAME", "mail-user",
+                "SMTP_PASSWORD", "mail-secret", "MAIL_FROM", "tasks@example.test"));
+
+        // When
+        var mail = Settings.from(environment).mail();
+
+        // Then
+        assertThat(mail.origin()).isEqualTo("https://tasks.example.test");
+        assertThat(mail.host()).isEqualTo("relay.example.test");
+        assertThat(mail.port()).isEqualTo(587);
+        assertThat(mail.startTls()).isTrue();
+        assertThat(mail.from()).isEqualTo("tasks@example.test");
+        assertThat(mail.toString()).doesNotContain("mail-secret");
+    }
+
     @ParameterizedTest
     @CsvSource({
             "HTTP_PORT, secret-port",
@@ -58,7 +78,9 @@ final class SettingsTest {
             "DB_URL, jdbc:postgresql://localhost?password=url-secret",
             "DB_URL, jdbc:postgresql://localhost:secret-port/tasks",
             "DB_USER, ''",
-            "DB_POOL_SIZE, 0"
+            "DB_POOL_SIZE, 0",
+            "APP_URL, https://example.test/path",
+            "SMTP_STARTTLS, maybe"
     })
     void reportsInvalidSettingsByName(String name, String value) {
         // Given

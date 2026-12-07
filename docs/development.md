@@ -219,3 +219,11 @@ one existing task and a starter with a local customization. After following the
 [application upgrade steps](application-guide.md#upgrade-an-existing-preview-app),
 check that the task and customization are present and that the app still starts
 against the same database.
+
+### Test account email locally
+
+Run `docker compose --profile mail up -d` in a fresh generated starter to
+capture account email in Mailpit at `http://127.0.0.1:8025`. Build and migrate
+the app before starting it. The starter's README documents SMTP settings and
+the public origin used to construct links. The feature tests use an in-memory
+mail sink and PostgreSQL, so they can inspect issued links without an SMTP server.
