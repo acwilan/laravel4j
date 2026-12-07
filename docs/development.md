@@ -73,15 +73,18 @@ java -jar "$framework_dir/cli/target/laravel4j-cli.jar" new demo
 cd demo
 docker compose up -d --wait
 ./mvnw verify -Pfeature-tests
+java -jar target/demo.jar migrate
 npx playwright install chromium
 npm run test:browser
 docker compose down
 ```
 
-The HTTP feature test prepares the schema before Playwright runs. When running
-the browser test on its own, build the app with `./mvnw package` and run
-`java -jar target/demo.jar migrate` first. On Linux, Playwright can install
-Chromium's system dependencies with `npx playwright install --with-deps chromium`.
+Java feature tests create and drop a PostgreSQL schema per test. Use a test
+role with permission to create schemas. Playwright uses the app’s configured
+schema, which the explicit migration prepares. When running the browser test
+on its own, build the app with `./mvnw package` and migrate it first. On Linux,
+Playwright can install Chromium's system dependencies with
+`npx playwright install --with-deps chromium`.
 The [CI workflow](../.github/workflows/verify.yml) runs the same build and test
 sequence on pull requests and pushes to `main`. The Release workflow also calls
 it during release verification.
@@ -210,8 +213,9 @@ as `snapshots.xml` in the scratch directory before downloading the CLI:
 
 To run the full smoke test in the downloaded starter, start PostgreSQL with
 `docker compose up -d --wait` and repeat the final Maven command with
-`-Pfeature-tests`. Run `npx playwright install chromium` and
-`npm run test:browser`, then stop PostgreSQL with `docker compose down`.
+`-Pfeature-tests`. Run `java -jar target/demo.jar migrate`,
+`npx playwright install chromium`, and `npm run test:browser`, then stop
+PostgreSQL with `docker compose down`.
 
 For a release with upgrade instructions, repeat the checks on an existing
 app built with the previous supported version. Use a test database with at least

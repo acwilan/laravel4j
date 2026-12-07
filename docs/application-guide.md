@@ -415,6 +415,7 @@ From the generated app, with a local PostgreSQL test database available:
 
 ```sh
 ./mvnw verify -Pfeature-tests
+java -jar target/demo.jar migrate
 npx playwright install chromium
 npm run test:browser
 ```
@@ -422,3 +423,18 @@ npm run test:browser
 `TasksIT` starts the packaged application and exercises the HTTP routes, migrations,
 and a restart. `browser/tasks.spec.ts` tests the same app through Chromium. Set
 `PLAYWRIGHT_PORT` if the browser test server's default port, `18080`, is in use.
+
+The generated test sources include `PostgresFixture` and `InertiaTestClient`.
+Create one fixture per test with your test database settings. The database role
+needs permission to create schemas. Run your migrations with
+`fixture.settings().jdbcUrl()` and configure the test server with that same
+URL. Use `fixture.connect()` for SQL setup and assertions. Stop the server
+before closing the fixture so it can drop its schema and data.
+
+Open a public Inertia page with `client.open("/sign-in")` to start a browser
+session. Use `submit` to post credentials and
+`assertRedirect(response, 303, "/tasks")` to check the sign-in response.
+Visit the destination with the same client to use the session established by
+sign-in and refresh its CSRF token. Create a second client for a separate
+browser session. For validation, assert the redirect, visit the form, and call
+`assertValidationError(form, "title", "Enter a title.")` on that response.

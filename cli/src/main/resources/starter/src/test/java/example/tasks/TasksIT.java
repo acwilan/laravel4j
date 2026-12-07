@@ -3,24 +3,18 @@ package example.tasks;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
-import io.github.acwilan.laravel4j.core.Json;
 import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.CookieManager;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.DriverManager;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,28 +24,40 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
+import static example.tasks.InertiaTestClient.assertRedirect;
+import static example.tasks.InertiaTestClient.assertValidationError;
+import static example.tasks.InertiaTestClient.page;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 final class TasksIT {
     private static final Pattern PORT = Pattern.compile("Listening on http://127\\.0\\.0\\.1:(\\d+)");
-    private static final Pattern INITIAL_PAGE = Pattern.compile("data-page=\"app\">(.*?)</script>");
 
     @TempDir
     Path logs;
 
-    @BeforeAll
-    static void prepareSchema(@TempDir Path migrationLogs) throws Exception {
-        migrate(migrationLogs.resolve("migrate-initial.log"));
+    private PostgresFixture database;
+
+    @BeforeEach
+    void prepareSchema() throws Exception {
+        database = new PostgresFixture(Settings.Database.from(Environment.system()));
+        migrate(database.settings().jdbcUrl(), logs.resolve("migrate-initial.log"));
+    }
+
+    @AfterEach
+    void dropSchema() throws Exception {
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test
     void canApplyMigrationsAgain() throws Exception {
-        // Given the schema migrated in prepareSchema
+        // Given a migrated fixture schema
         Path log = logs.resolve("migrate-again.log");
 
         // When
-        migrate(log);
+        migrate(database.settings().jdbcUrl(), log);
 
         // Then
         assertThat(appliedMigrations()).isEqualTo(3);
@@ -60,50 +66,44 @@ final class TasksIT {
     @Test
     void upgradesLegacyTasksWithoutGrantingAccessUntilAssigned() throws Exception {
         // Given a V1 schema with an existing completed task
-        var database = Settings.Database.from(Environment.system());
-        String schema = "legacy_" + UUID.randomUUID().toString().replace("-", "");
-        String url = database.jdbcUrl() + (database.jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + schema;
         UUID id = UUID.randomUUID();
         String path = "/tasks/" + id;
-        try (var admin = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
-             var schemaSql = admin.createStatement()) {
-            schemaSql.execute("CREATE SCHEMA " + schema);
-            try (var legacy = DriverManager.getConnection(url, database.user(), database.password())) {
-                Flyway.configure().dataSource(url, database.user(), database.password()).target("1").load().migrate();
-                try (var insert = legacy.prepareStatement("INSERT INTO tasks VALUES (?, 'Legacy task', true)")) {
-                    insert.setObject(1, id);
-                    insert.executeUpdate();
-                }
+        try (var fixture = new PostgresFixture(Settings.Database.from(Environment.system()));
+             var legacy = fixture.connect()) {
+            var settings = fixture.settings();
+            String url = settings.jdbcUrl();
+            Flyway.configure().dataSource(url, settings.user(), settings.password()).target("1").load().migrate();
+            try (var insert = legacy.prepareStatement("INSERT INTO tasks VALUES (?, 'Legacy task', true)")) {
+                insert.setObject(1, id);
+                insert.executeUpdate();
+            }
 
-                // When the operator upgrades, then assigns the task to one of two new accounts
-                assertThat(runCommand(url, "upgrade", "migrate")).isZero();
-                try (var app = start("upgraded", url); var other = new RunningApp(null, app.address)) {
-                    String owner = app.register();
-                    String otherEmail = other.register();
-                    var unassignedList = app.visit("/tasks");
-                    var unassignedRead = app.visit(path + "/edit");
-                    var unassignedUpdate = app.mutate("PATCH", path, Map.of("title", "Changed", "completed", false), true);
-                    var unassignedDelete = app.mutate("DELETE", path, Map.of(), true);
-                    int unknownAccount = runCommand(url, "unknown-account", "assign-task", id.toString(), "missing@example.test");
-                    int assigned = runCommand(url, "assign", "assign-task", id.toString(), owner);
-                    int reassigned = runCommand(url, "reassign", "assign-task", id.toString(), otherEmail);
+            // When the operator upgrades, then assigns the task to one of two new accounts
+            assertThat(runCommand(url, "upgrade", "migrate")).isZero();
+            try (var app = start("upgraded", url); var other = new RunningApp(null, app.address)) {
+                String owner = app.register();
+                String otherEmail = other.register();
+                var unassignedList = app.visit("/tasks");
+                var unassignedRead = app.visit(path + "/edit");
+                var unassignedUpdate = app.mutate("PATCH", path, Map.of("title", "Changed", "completed", false), true);
+                var unassignedDelete = app.mutate("DELETE", path, Map.of(), true);
+                int unknownAccount = runCommand(url, "unknown-account", "assign-task", id.toString(), "missing@example.test");
+                int assigned = runCommand(url, "assign", "assign-task", id.toString(), owner);
+                int reassigned = runCommand(url, "reassign", "assign-task", id.toString(), otherEmail);
 
-                    // Then the original data is visible only to the selected owner
-                    assertThat(page(unassignedList.body()).at("/props/tasks").isEmpty()).isTrue();
-                    assertThat(unassignedRead.statusCode()).isEqualTo(404);
-                    assertThat(unassignedUpdate.statusCode()).isEqualTo(404);
-                    assertThat(unassignedDelete.statusCode()).isEqualTo(404);
-                    assertThat(unknownAccount).isNotZero();
-                    assertThat(assigned).withFailMessage(() -> read(logs.resolve("assign.log"))).isZero();
-                    assertThat(reassigned).isNotZero();
-                    var task = findTask(app.visit("/tasks"), "Legacy task");
-                    assertThat(task.path("id").asText()).isEqualTo(id.toString());
-                    assertThat(task.path("completed").asBoolean()).isTrue();
-                    assertThat(page(other.visit("/tasks").body()).at("/props/tasks").isEmpty()).isTrue();
-                    assertThat(other.visit(path + "/edit").statusCode()).isEqualTo(404);
-                }
-            } finally {
-                schemaSql.execute("DROP SCHEMA " + schema + " CASCADE");
+                // Then the original data is visible only to the selected owner
+                assertThat(page(unassignedList.body()).at("/props/tasks").isEmpty()).isTrue();
+                assertThat(unassignedRead.statusCode()).isEqualTo(404);
+                assertThat(unassignedUpdate.statusCode()).isEqualTo(404);
+                assertThat(unassignedDelete.statusCode()).isEqualTo(404);
+                assertThat(unknownAccount).isNotZero();
+                assertThat(assigned).withFailMessage(() -> read(logs.resolve("assign.log"))).isZero();
+                assertThat(reassigned).isNotZero();
+                var task = findTask(app.visit("/tasks"), "Legacy task");
+                assertThat(task.path("id").asText()).isEqualTo(id.toString());
+                assertThat(task.path("completed").asBoolean()).isTrue();
+                assertThat(page(other.visit("/tasks").body()).at("/props/tasks").isEmpty()).isTrue();
+                assertThat(other.visit(path + "/edit").statusCode()).isEqualTo(404);
             }
         }
     }
@@ -190,8 +190,7 @@ final class TasksIT {
                 token = mail.link(path);
                 purpose = "reset";
             }
-            var db = Settings.Database.from(Environment.system());
-            try (var connection = DriverManager.getConnection(db.jdbcUrl(), db.user(), db.password());
+            try (var connection = database.connect();
                  var update = connection.prepareStatement("""
                          UPDATE laravel4j_account_links SET expires_at = CURRENT_TIMESTAMP - interval '1 second'
                          WHERE purpose = ? AND user_id = (SELECT id FROM laravel4j_users WHERE email = ?)
@@ -242,10 +241,30 @@ final class TasksIT {
             var nextVisit = app.visit("/tasks/new");
 
             // Then
-            assertThat(invalid.statusCode()).isEqualTo(303);
-            assertThat(invalid.headers().firstValue("Location")).contains("/tasks/new");
-            assertThat(page(form.body()).at("/props/errors/title").asText()).isEqualTo("Enter a title.");
+            assertRedirect(invalid, 303, "/tasks/new");
+            assertValidationError(form, "title", "Enter a title.");
             assertThat(page(nextVisit.body()).at("/props/errors").isEmpty()).isTrue();
+        }
+    }
+
+    @Test
+    void authenticatesTheSameAccountIndependentlyInTwoFixtures() throws Exception {
+        // Given an authenticated browser with a task in the first fixture
+        var settings = Settings.Database.from(Environment.system());
+        try (var first = start("first-fixture"); var secondFixture = new PostgresFixture(settings)) {
+            String email = first.register();
+            assertRedirect(first.client.submit("POST", "/tasks", Map.of("title", "First fixture task", "completed", false)), 303, "/tasks");
+            migrate(secondFixture.settings().jdbcUrl(), logs.resolve("migrate-second.log"));
+            try (var second = start("second-fixture", secondFixture.settings().jdbcUrl())) {
+                // When another browser registers the same email in the second fixture
+                second.authenticate("/register", email);
+
+                // Then both browsers can access their own task list
+                var secondList = second.visit("/tasks");
+                assertThat(secondList.statusCode()).isEqualTo(200);
+                assertThat(page(secondList.body()).at("/props/tasks").isEmpty()).isTrue();
+                assertThat(findTask(first.visit("/tasks"), "First fixture task")).isNotNull();
+            }
         }
     }
 
@@ -342,8 +361,8 @@ final class TasksIT {
                 .isEqualTo("This link is invalid or has expired.");
     }
 
-    private static Application startWithMail(MailSink mail) throws Exception {
-        var database = new DatabaseProvider(Settings.Database.from(Environment.system()), 2);
+    private Application startWithMail(MailSink mail) throws Exception {
+        var database = new DatabaseProvider(this.database.settings(), 2);
         return Application.start("127.0.0.1", 0,
                 List.of(database, new WebProvider(database, "https://tasks.example.test", mail)));
     }
@@ -378,9 +397,8 @@ final class TasksIT {
         return fail("Task missing from page: %s", title);
     }
 
-    private static int appliedMigrations() throws Exception {
-        var database = Settings.Database.from(Environment.system());
-        try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
+    private int appliedMigrations() throws Exception {
+        try (var connection = database.connect();
              var statement = connection.createStatement();
              var result = statement.executeQuery("select count(*) from flyway_schema_history where version in ('1', '2', '3') and success")) {
             assertThat(result.next()).isTrue();
@@ -388,8 +406,8 @@ final class TasksIT {
         }
     }
 
-    private static void migrate(Path log) throws Exception {
-        assertThat(runCommand(null, log, "migrate")).withFailMessage(() -> read(log)).isZero();
+    private static void migrate(String url, Path log) throws Exception {
+        assertThat(runCommand(url, log, "migrate")).withFailMessage(() -> read(log)).isZero();
     }
 
     private int runCommand(String url, String label, String... args) throws Exception {
@@ -400,9 +418,7 @@ final class TasksIT {
         var commandLine = new ArrayList<>(List.of(java(), "-jar", jar()));
         commandLine.addAll(List.of(args));
         var command = new ProcessBuilder(commandLine).redirectErrorStream(true).redirectOutput(log.toFile());
-        if (url != null) {
-            command.environment().put("DB_URL", url);
-        }
+        command.environment().put("DB_URL", url);
         Process process = command.start();
         try {
             assertThat(process.waitFor(45, TimeUnit.SECONDS)).withFailMessage(() -> read(log)).isTrue();
@@ -413,15 +429,13 @@ final class TasksIT {
     }
 
     private RunningApp start(String label) throws Exception {
-        return start(label, null);
+        return start(label, database.settings().jdbcUrl());
     }
 
     private RunningApp start(String label, String url) throws Exception {
         Path log = logs.resolve("serve-" + label + ".log");
         var command = new ProcessBuilder(java(), "-jar", jar()).redirectErrorStream(true).redirectOutput(log.toFile());
-        if (url != null) {
-            command.environment().put("DB_URL", url);
-        }
+        command.environment().put("DB_URL", url);
         command.environment().put("HTTP_HOST", "127.0.0.1");
         command.environment().put("HTTP_PORT", "0");
         command.environment().put("DB_POOL_SIZE", "2");
@@ -460,10 +474,6 @@ final class TasksIT {
         }
     }
 
-    private static JsonNode page(String body) throws Exception {
-        return Json.read(body.getBytes(StandardCharsets.UTF_8), JsonNode.class);
-    }
-
     private static void stop(Process process) throws InterruptedException {
         if (process.isAlive()) {
             process.destroy();
@@ -476,9 +486,7 @@ final class TasksIT {
     private static final class RunningApp implements AutoCloseable {
         private final Process process;
         private final String address;
-        private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
-        private final String version;
-        private String token;
+        private final InertiaTestClient client;
         private static final String PASSWORD = "Generated test password";
 
         RunningApp(Process process, int port) throws Exception {
@@ -488,16 +496,9 @@ final class TasksIT {
         RunningApp(Process process, String address) throws Exception {
             this.process = process;
             this.address = address;
+            client = new InertiaTestClient(URI.create(address));
             try {
-                var response = send(request("/sign-in").build());
-                assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);
-                var match = INITIAL_PAGE.matcher(response.body());
-                assertThat(match.find()).withFailMessage(response::body).isTrue();
-                JsonNode initial = page(match.group(1));
-                version = initial.path("version").asText();
-                token = initial.at("/props/csrfToken").asText();
-                assertThat(version).isNotEmpty();
-                assertThat(token).isNotEmpty();
+                client.open("/sign-in");
             } catch (Exception | AssertionError failure) {
                 client.close();
                 throw failure;
@@ -520,35 +521,17 @@ final class TasksIT {
         }
 
         void authenticate(String path, String email) throws Exception {
-            var response = mutate("POST", path, Map.of("email", email, "password", PASSWORD), true);
-            assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(303);
-            assertThat(response.headers().firstValue("Location")).contains("/tasks");
-            token = page(visit("/tasks").body()).at("/props/csrfToken").asText();
+            var response = client.submit("POST", path, Map.of("email", email, "password", PASSWORD));
+            assertRedirect(response, 303, "/tasks");
+            assertThat(visit("/tasks").statusCode()).isEqualTo(200);
         }
 
         HttpResponse<String> visit(String path) throws Exception {
-            return send(inertia(path).build());
+            return client.visit(path);
         }
 
         HttpResponse<String> mutate(String method, String path, Map<String, ?> data, boolean csrf) throws Exception {
-            var request = inertia(path).method(method, HttpRequest.BodyPublishers.ofString(Json.write(data)))
-                    .header("Content-Type", "application/json");
-            if (csrf) {
-                request.header("X-CSRF-Token", token);
-            }
-            return send(request.build());
-        }
-
-        private HttpRequest.Builder request(String path) {
-            return HttpRequest.newBuilder(URI.create(address + path)).timeout(Duration.ofSeconds(10));
-        }
-
-        private HttpRequest.Builder inertia(String path) {
-            return request(path).header("X-Inertia", "true").header("X-Inertia-Version", version);
-        }
-
-        private HttpResponse<String> send(HttpRequest request) throws Exception {
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
+            return client.submit(method, path, data, csrf);
         }
     }
 }
