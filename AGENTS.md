@@ -22,6 +22,8 @@ and CI-equivalent commands.
 - Use Java 25 and the checked-in Maven wrapper. Follow nearby style and favor
   explicit route registration, constructor injection, and straightforward Java
   types. Reuse existing request, response, validation, and Inertia APIs.
+- Within each Java type, declare public methods before protected,
+  package-private, and private methods.
 - Keep HTTP and session primitives in `core`, Inertia protocol behavior in
   `inertia`, and Tasks-specific database and UI code in the starter.
 - Make application changes in [the bundled starter](cli/src/main/resources/starter/).
