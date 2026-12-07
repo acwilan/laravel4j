@@ -84,6 +84,40 @@ attributes and revoke the cookie's session ID. The next Inertia page issues a
 fresh token. Unsafe requests must send the active session's token in
 `X-CSRF-Token`.
 
+## Password hashing and application encryption
+
+Both APIs are in `io.github.acwilan.laravel4j.core`. When setting a password,
+store the string returned by `PasswordHasher.hash(password)` in a text column.
+At sign-in, call `PasswordHasher.verify(candidate, storedHash)`. Both password
+arguments are `char[]`. Clear caller-owned arrays after use. Each hash includes
+a random 16-byte salt and the PBKDF2-HMAC-SHA256 work factor (600,000 iterations).
+
+For application values that must be recovered, construct an encrypter at startup.
+
+```java
+var encrypter = Encrypter.from(Environment.system());
+String storedToken = encrypter.encrypt(serviceToken);
+String serviceTokenForRequest = encrypter.decrypt(storedToken);
+```
+
+Provision `APP_KEY` as 32 cryptographically random bytes encoded with standard
+Base64. Use a secret manager to generate or import the key and inject it into
+every instance of the application. Use distinct keys per environment. Restrict
+access to key backups and keep keys, passwords, and decrypted values out of
+source control, logs, and command-line arguments.
+
+Encryption uses AES-256-GCM with a fresh 12-byte nonce and a 128-bit tag.
+Decryption throws `IllegalArgumentException` if the value is malformed or no
+configured key authenticates it. Missing or invalid key settings fail during
+construction and identify the environment variable.
+
+To rotate keys during a rolling deployment, first add the incoming key to
+`APP_PREVIOUS_KEYS` on all instances. This optional comma-separated list
+enables decryption with additional keys. Once every instance can read either
+key, promote the incoming key to `APP_KEY` and move the former active key into
+`APP_PREVIOUS_KEYS`. New writes use only the active key. Re-encrypt stored
+values before retiring the former key and account for backups that still need it.
+
 ## Find the application code
 
 | File in the generated app | Purpose |
