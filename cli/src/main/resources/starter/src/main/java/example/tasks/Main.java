@@ -32,7 +32,7 @@ public final class Main {
 
     private static void serve(Settings settings) throws Exception {
         var database = new DatabaseProvider(settings.database(), settings.poolSize());
-        var providers = List.of(database, new WebProvider(database));
+        var providers = List.of(database, new WebProvider(database, settings.mail().origin(), Mailer.smtp(settings.mail())));
         try (Application app = Application.start(settings.host(), settings.port(), providers)) {
             Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
             Runtime.getRuntime().addShutdownHook(shutdown);

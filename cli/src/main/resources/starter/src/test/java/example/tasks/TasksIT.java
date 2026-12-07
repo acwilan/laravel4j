@@ -1,6 +1,7 @@
 package example.tasks;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.core.Json;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,8 +21,10 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -49,7 +52,144 @@ final class TasksIT {
         migrate(log);
 
         // Then
-        assertThat(appliedMigrations()).isEqualTo(2);
+        assertThat(appliedMigrations()).isEqualTo(3);
+    }
+
+    @Test
+    void resetsPasswordOnceAndRevokesExistingSessions() throws Exception {
+        // Given
+        var mail = new MailSink();
+        try (var app = startWithMail(mail);
+             var owner = new RunningApp(null, app.port());
+             var otherSession = new RunningApp(null, app.port());
+             var guest = new RunningApp(null, app.port())) {
+            String email = owner.register();
+            mail.link("/verify-email");
+            otherSession.authenticate("/sign-in", email);
+            var known = guest.mutate("POST", "/forgot-password", Map.of("email", email), true);
+            var sent = page(guest.visit("/forgot-password/sent").body()).at("/props/message");
+            var unknown = guest.mutate("POST", "/forgot-password", Map.of("email", "unknown@example.test"), true);
+            var unknownMessage = page(guest.visit("/forgot-password/sent").body()).at("/props/message");
+            String token = mail.link("/reset-password");
+            var input = Map.of("token", token, "password", "Replacement password");
+
+            // When
+            var reset = guest.mutate("POST", "/reset-password", input, true);
+            var replay = guest.mutate("POST", "/reset-password", input, true);
+
+            // Then
+            assertThat(known.statusCode()).isEqualTo(unknown.statusCode());
+            assertThat(known.headers().firstValue("Location")).contains("/forgot-password/sent")
+                    .isEqualTo(unknown.headers().firstValue("Location"));
+            assertThat(sent.asText()).startsWith("If an account exists");
+            assertThat(unknownMessage).isEqualTo(sent);
+            assertThat(reset.headers().firstValue("Location")).contains("/reset-password/complete");
+            assertThat(replay.headers().firstValue("Location")).contains("/reset-password");
+            assertInvalidLink(guest, "/reset-password");
+            assertThat(owner.visit("/tasks").headers().firstValue("Location")).contains("/sign-in");
+            assertThat(otherSession.visit("/tasks").headers().firstValue("Location")).contains("/sign-in");
+            var oldLogin = guest.mutate("POST", "/sign-in", Map.of("email", email, "password", RunningApp.PASSWORD), true);
+            assertThat(oldLogin.headers().firstValue("Location")).contains("/sign-in");
+            var newLogin = guest.mutate("POST", "/sign-in", Map.of("email", email, "password", input.get("password")), true);
+            assertThat(newLogin.headers().firstValue("Location")).contains("/tasks");
+            assertThat(mail.messages).isEmpty();
+        }
+    }
+
+    @Test
+    void verifiesEmailOnce() throws Exception {
+        // Given
+        var mail = new MailSink();
+        try (var app = startWithMail(mail);
+             var owner = new RunningApp(null, app.port());
+             var guest = new RunningApp(null, app.port())) {
+            owner.register();
+            String token = mail.link("/verify-email");
+            assertThat(page(owner.visit("/email-status").body()).at("/props/mode").asText()).isEqualTo("resend");
+            var wrongPurpose = guest.mutate("POST", "/reset-password", Map.of("token", token, "password", "wrong"), true);
+            assertThat(wrongPurpose.headers().firstValue("Location")).contains("/reset-password");
+
+            // When
+            var verified = guest.mutate("POST", "/verify-email", Map.of("token", token), true);
+            var replay = guest.mutate("POST", "/verify-email", Map.of("token", token), true);
+
+            // Then
+            assertThat(verified.headers().firstValue("Location")).contains("/verify-email/complete");
+            assertThat(replay.headers().firstValue("Location")).contains("/verify-email");
+            assertInvalidLink(guest, "/verify-email");
+            assertThat(page(owner.visit("/email-status").body()).at("/props/message").asText()).isEqualTo("Email verified.");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/reset-password", "/verify-email"})
+    void rejectsExpiredLinks(String path) throws Exception {
+        // Given
+        var mail = new MailSink();
+        try (var app = startWithMail(mail);
+             var owner = new RunningApp(null, app.port());
+             var guest = new RunningApp(null, app.port())) {
+            String email = owner.register();
+            String token = mail.link("/verify-email");
+            String purpose = "verify";
+            if (path.equals("/reset-password")) {
+                guest.mutate("POST", "/forgot-password", Map.of("email", email), true);
+                token = mail.link(path);
+                purpose = "reset";
+            }
+            var db = Settings.Database.from(Environment.system());
+            try (var connection = DriverManager.getConnection(db.jdbcUrl(), db.user(), db.password());
+                 var update = connection.prepareStatement("""
+                         UPDATE laravel4j_account_links SET expires_at = CURRENT_TIMESTAMP - interval '1 second'
+                         WHERE purpose = ? AND user_id = (SELECT id FROM laravel4j_users WHERE email = ?)
+                         """)) {
+                update.setString(1, purpose);
+                update.setString(2, email);
+                assertThat(update.executeUpdate()).isEqualTo(1);
+            }
+
+            // When
+            var input = purpose.equals("reset") ? Map.of("token", token, "password", "Replacement password")
+                    : Map.of("token", token);
+            var denied = guest.mutate("POST", path, input, true);
+
+            // Then
+            assertThat(denied.headers().firstValue("Location")).contains(path);
+            assertInvalidLink(guest, path);
+            assertThat(page(owner.visit("/email-status").body()).at("/props/mode").asText()).isEqualTo("resend");
+            guest.authenticate("/sign-in", email);
+        }
+    }
+
+    private static void assertInvalidLink(RunningApp guest, String path) throws Exception {
+        assertThat(page(guest.visit(path).body()).at("/props/errors/token").asText())
+                .isEqualTo("This link is invalid or has expired.");
+    }
+
+    private static Application startWithMail(MailSink mail) throws Exception {
+        var database = new DatabaseProvider(Settings.Database.from(Environment.system()), 2);
+        return Application.start("127.0.0.1", 0,
+                List.of(database, new WebProvider(database, "https://tasks.example.test", mail)));
+    }
+
+    private static final class MailSink implements Mailer {
+        private final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
+
+        @Override
+        public void send(String recipient, String subject, String body) {
+            messages.add(body);
+        }
+
+        String link(String path) throws InterruptedException {
+            var body = messages.poll(5, TimeUnit.SECONDS);
+            if (body == null) {
+                return fail("Expected account email");
+            }
+            var prefix = "https://tasks.example.test" + path + "#";
+            return body.lines().filter(line -> line.startsWith(prefix)).findFirst()
+                    .map(line -> URI.create(line).getFragment())
+                    .orElseGet(() -> fail("Expected an account link at " + path));
+        }
     }
 
     @Test
@@ -178,7 +318,7 @@ final class TasksIT {
         var database = Settings.Database.from(Environment.system());
         try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
              var statement = connection.createStatement();
-             var result = statement.executeQuery("select count(*) from flyway_schema_history where version in ('1', '2') and success")) {
+             var result = statement.executeQuery("select count(*) from flyway_schema_history where version in ('1', '2', '3') and success")) {
             assertThat(result.next()).isTrue();
             return result.getInt(1);
         }
@@ -317,7 +457,9 @@ final class TasksIT {
         @Override
         public void close() throws InterruptedException {
             try (client) {
-                stop(process);
+                if (process != null) {
+                    stop(process);
+                }
             }
         }
     }

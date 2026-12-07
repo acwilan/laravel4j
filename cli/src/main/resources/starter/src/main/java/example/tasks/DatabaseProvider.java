@@ -2,6 +2,7 @@ package example.tasks;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.github.acwilan.laravel4j.core.AccountLinks;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.SessionAuth;
 import org.jooq.SQLDialect;
@@ -29,6 +30,10 @@ final class DatabaseProvider implements ServiceProvider {
         database = new HikariDataSource(config);
         auth = new SessionAuth(database);
         tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
+    }
+
+    AccountLinks links() {
+        return new AccountLinks(database);
     }
 
     Tasks tasks() {

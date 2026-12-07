@@ -110,6 +110,25 @@ The `guest` handler can return a redirect to the sign-in page or a 401 response.
 Use `auth.currentUser(request)` to read the current account ID and email. A guest
 lookup returns empty without creating a session.
 
+### Account recovery and email verification
+
+For an existing account table, apply the starter's
+`V3__add_account_recovery.sql` as a new application migration before upgrading
+`SessionAuth`. New applications using the core schema already have these columns
+and the link table.
+
+`AccountLinks` uses the same PostgreSQL data source as `SessionAuth`. Issue a
+link with `issuePasswordReset(email)` or `issueEmailVerification(user)` and send
+the returned token using a trusted public origin. The Tasks starter places tokens
+in URL fragments and submits them in CSRF-protected POST bodies after confirmation.
+Store only token digests if implementing custom persistence, and keep the original
+tokens out of application logs.
+
+`resetPassword(token, password)` consumes the link, updates the credential, and
+revokes the account's sign-ins. `verifyEmail(token)` consumes a verification link
+and marks the address verified. Both return false for expired or already redeemed
+links. Read the account's current state with `emailVerified(user)`.
+
 ## Authorization policies
 
 Create an `Authorization<User, Ability>` registry during startup and register a
@@ -173,7 +192,7 @@ values before retiring the former key and account for backups that still need it
 | --- | --- |
 | `src/main/java/example/tasks/Main.java` and `Settings.java` | Read typed environment settings and choose the command and providers. |
 | `src/main/java/example/tasks/DatabaseProvider.java` and `WebProvider.java` | Create services, mount Vite assets, and wire routes. |
-| `src/main/java/example/tasks/AccountRoutes.java` | Handles registration, sign-in, and sign-out. |
+| `src/main/java/example/tasks/AccountRoutes.java` | Handles sign-in, registration, account recovery, and email verification. |
 | `src/main/java/example/tasks/TaskRoutes.java` and `TaskPolicy.java` | Handle task requests and enforce ownership at the route boundary. |
 | `src/main/java/example/tasks/TaskInput.java` and `Task.java` | Define form input and stored task data as Java records. |
 | `src/main/java/example/tasks/Tasks.java` | Queries PostgreSQL through jOOQ and maps results to task records. |

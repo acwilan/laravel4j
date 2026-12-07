@@ -8,6 +8,7 @@ import java.util.Optional;
 
 /** PostgreSQL accounts authenticated through the HTTP session. */
 public final class SessionAuth {
+    private static final String SESSION_VERSION = "laravel4j.auth.version";
     private static final String USER_ID = "laravel4j.auth.userId";
 
     private final DataSource database;
@@ -41,7 +42,7 @@ public final class SessionAuth {
                 user = new User(rows.getLong("id"), normalized);
             }
         }
-        authenticate(request, user);
+        authenticate(request, user, 0);
         return Optional.of(user);
     }
 
@@ -50,21 +51,23 @@ public final class SessionAuth {
         String normalized = normalize(email);
         User user = null;
         String hash = dummyHash;
+        long version = 0;
         try (var connection = database.getConnection();
              var select = connection.prepareStatement(
-                     "SELECT id, password_hash FROM laravel4j_users WHERE email = ?")) {
+                     "SELECT id, password_hash, session_version FROM laravel4j_users WHERE email = ?")) {
             select.setString(1, normalized);
             try (var rows = select.executeQuery()) {
                 if (rows.next()) {
                     user = new User(rows.getLong("id"), normalized);
                     hash = rows.getString("password_hash");
+                    version = rows.getLong("session_version");
                 }
             }
         }
         if (!PasswordHasher.verify(password, hash) || user == null) {
             return Optional.empty();
         }
-        authenticate(request, user);
+        authenticate(request, user, version);
         return Optional.of(user);
     }
 
@@ -73,15 +76,21 @@ public final class SessionAuth {
     }
 
     public Optional<User> currentUser(Request request) throws SQLException {
-        Optional<Long> id = request.existingSession().flatMap(session -> session.get(USER_ID, Long.class));
+        var session = request.existingSession();
+        Optional<Long> id = session.flatMap(value -> value.get(USER_ID, Long.class));
         if (id.isEmpty()) {
             return Optional.empty();
         }
         try (var connection = database.getConnection();
-             var select = connection.prepareStatement("SELECT email FROM laravel4j_users WHERE id = ?")) {
+             var select = connection.prepareStatement("SELECT email FROM laravel4j_users WHERE id = ? AND session_version = ?")) {
             select.setLong(1, id.get());
+            select.setLong(2, session.flatMap(value -> value.get(SESSION_VERSION, Long.class)).orElse(0L));
             try (var rows = select.executeQuery()) {
-                return rows.next() ? Optional.of(new User(id.get(), rows.getString("email"))) : Optional.empty();
+                if (rows.next()) {
+                    return Optional.of(new User(id.get(), rows.getString("email")));
+                }
+                session.orElseThrow().invalidate();
+                return Optional.empty();
             }
         }
     }
@@ -91,12 +100,13 @@ public final class SessionAuth {
         return (request, next) -> currentUser(request).isPresent() ? next.handle(request) : guest.handle(request);
     }
 
-    private static String normalize(String email) {
+    static String normalize(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
-    private static void authenticate(Request request, User user) {
+    private static void authenticate(Request request, User user, long version) {
         request.renewSessionId();
         request.session().put(USER_ID, user.id());
+        request.session().put(SESSION_VERSION, version);
     }
 }

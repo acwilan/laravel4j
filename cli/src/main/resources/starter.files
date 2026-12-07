@@ -30,3 +30,6 @@ src/main/resources/db/migration/V1__create_tasks.sql
 src/main/resources/db/migration/V2__add_task_ownership.sql
 src/test/java/example/tasks/SettingsTest.java
 src/test/java/example/tasks/TasksIT.java
+frontend/pages/Recovery.tsx
+src/main/java/example/tasks/Mailer.java
+src/main/resources/db/migration/V3__add_account_recovery.sql
