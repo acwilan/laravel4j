@@ -56,6 +56,13 @@ jobs:
       - name: Start PostgreSQL
         working-directory: demo
         run: docker compose up -d --wait
+      - name: Verify shared PostgreSQL sessions
+        if: inputs.published-version == ''
+        env:
+          SESSION_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+          DB_USER: laravel4j
+          DB_PASSWORD: laravel4j
+        run: ./mvnw -B -ntp -pl inertia -am test -Dtest=PostgresSessionTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Build starter and run HTTP feature tests
         working-directory: demo
         run: ./mvnw -B -ntp verify -Pfeature-tests

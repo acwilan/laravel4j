@@ -14,6 +14,10 @@ public final class Session {
         this.session = session;
     }
 
+    public void invalidate() {
+        session.invalidate();
+    }
+
     public <T> Optional<T> get(String key, Class<T> type) {
         return Optional.ofNullable(type.cast(session.getAttribute(key)));
     }
