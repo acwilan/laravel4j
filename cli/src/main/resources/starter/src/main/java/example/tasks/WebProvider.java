@@ -1,6 +1,8 @@
 package example.tasks;
 
+import io.github.acwilan.laravel4j.core.Authorization;
 import io.github.acwilan.laravel4j.core.Router;
+import io.github.acwilan.laravel4j.core.SessionAuth.User;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.Validation;
 import io.github.acwilan.laravel4j.inertia.Inertia;
@@ -26,7 +28,11 @@ final class WebProvider implements ServiceProvider {
     @Override
     public void boot(Router router) {
         assets.mount(router);
-        new TaskRoutes(database.tasks(), new Inertia(assets, "Tasks"), validation).register(router);
+        var inertia = new Inertia(assets, "Tasks");
+        var authorization = new Authorization<User, TaskPolicy.Ability>();
+        authorization.register(Tasks.OwnedTask.class, new TaskPolicy());
+        new AccountRoutes(database.auth(), inertia).register(router);
+        new TaskRoutes(database.tasks(), inertia, validation, database.auth(), authorization).register(router);
     }
 
     @Override

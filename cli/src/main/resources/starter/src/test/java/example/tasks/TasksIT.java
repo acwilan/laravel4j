@@ -6,6 +6,8 @@ import io.github.acwilan.laravel4j.core.Json;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.CookieManager;
 import java.net.URI;
@@ -47,13 +49,14 @@ final class TasksIT {
         migrate(log);
 
         // Then
-        assertThat(appliedMigrations()).isEqualTo(1);
+        assertThat(appliedMigrations()).isEqualTo(2);
     }
 
     @Test
     void rejectsTaskCreationWithoutCsrf() throws Exception {
         // Given
         try (RunningApp app = start("csrf")) {
+            app.register();
             var input = Map.of("title", "Unprotected task", "completed", false);
 
             // When
@@ -68,6 +71,7 @@ final class TasksIT {
     void flashesValidationErrorsForOneVisit() throws Exception {
         // Given
         try (RunningApp app = start("validation")) {
+            app.register();
             var input = Map.of("title", " ", "completed", false);
 
             // When the browser submits an invalid task and revisits the form
@@ -88,17 +92,20 @@ final class TasksIT {
         // Given
         String title = "Feature test " + UUID.randomUUID();
         String updated = title + " updated";
+        String email;
         HttpResponse<String> created;
         JsonNode task;
         String id;
 
         // When a client creates a task, then edits and deletes it after restarting the app
         try (RunningApp app = start("first")) {
+            email = app.register();
             created = app.mutate("POST", "/tasks", Map.of("title", title, "completed", false), true);
             task = findTask(app.visit("/tasks"), title);
             id = task.path("id").asText();
         }
         try (RunningApp app = start("second")) {
+            app.authenticate("/sign-in", email);
             var persisted = findTask(app.visit("/tasks"), title);
             var edit = app.visit("/tasks/" + id + "/edit");
             var changed = app.mutate("PATCH", "/tasks/" + id, Map.of("title", updated, "completed", true), true);
@@ -122,6 +129,41 @@ final class TasksIT {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deniesTaskAccessToGuestsAndOtherUsers(boolean signedIn) throws Exception {
+        // Given an owned task and an independent browser session
+        try (RunningApp owner = start("owner"); RunningApp visitor = start("visitor")) {
+            owner.register();
+            String title = "Private " + UUID.randomUUID();
+            var input = Map.of("title", title, "completed", false);
+            assertThat(owner.mutate("POST", "/tasks", input, true).statusCode()).isEqualTo(303);
+            String path = "/tasks/" + findTask(owner.visit("/tasks"), title).path("id").asText();
+            if (signedIn) {
+                visitor.register();
+            }
+
+            // When the visitor requests the task list and attempts to read and mutate the task
+            var list = visitor.visit("/tasks");
+            var read = visitor.visit(path + "/edit");
+            var update = visitor.mutate("PATCH", path, Map.of("title", "Unauthorized update", "completed", true), true);
+            var delete = visitor.mutate("DELETE", path, Map.of(), true);
+
+            // Then
+            if (signedIn) {
+                assertThat(list.statusCode()).isEqualTo(200);
+                assertThat(page(list.body()).at("/props/tasks").isEmpty()).isTrue();
+            } else {
+                assertThat(list.statusCode()).isEqualTo(303);
+                assertThat(list.headers().firstValue("Location")).contains("/sign-in");
+            }
+            assertThat(read.statusCode()).isEqualTo(404);
+            assertThat(update.statusCode()).isEqualTo(404);
+            assertThat(delete.statusCode()).isEqualTo(404);
+            assertThat(findTask(owner.visit("/tasks"), title).path("completed").asBoolean()).isFalse();
+        }
+    }
+
     private static JsonNode findTask(HttpResponse<String> response, String title) throws Exception {
         assertThat(response.statusCode()).isEqualTo(200);
         for (JsonNode task : page(response.body()).at("/props/tasks")) {
@@ -136,7 +178,7 @@ final class TasksIT {
         var database = Settings.Database.from(Environment.system());
         try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
              var statement = connection.createStatement();
-             var result = statement.executeQuery("select count(*) from flyway_schema_history where version = '1' and success")) {
+             var result = statement.executeQuery("select count(*) from flyway_schema_history where version in ('1', '2') and success")) {
             assertThat(result.next()).isTrue();
             return result.getInt(1);
         }
@@ -212,13 +254,14 @@ final class TasksIT {
         private final String address;
         private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
         private final String version;
-        private final String token;
+        private String token;
+        private static final String PASSWORD = "Generated test password";
 
         RunningApp(Process process, int port) throws Exception {
             this.process = process;
             this.address = "http://127.0.0.1:" + port;
             try {
-                var response = send(request("/tasks").build());
+                var response = send(request("/sign-in").build());
                 assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);
                 var match = INITIAL_PAGE.matcher(response.body());
                 assertThat(match.find()).withFailMessage(response::body).isTrue();
@@ -231,6 +274,19 @@ final class TasksIT {
                 client.close();
                 throw failure;
             }
+        }
+
+        String register() throws Exception {
+            String email = UUID.randomUUID() + "@example.test";
+            authenticate("/register", email);
+            return email;
+        }
+
+        void authenticate(String path, String email) throws Exception {
+            var response = mutate("POST", path, Map.of("email", email, "password", PASSWORD), true);
+            assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(303);
+            assertThat(response.headers().firstValue("Location")).contains("/tasks");
+            token = page(visit("/tasks").body()).at("/props/csrfToken").asText();
         }
 
         HttpResponse<String> visit(String path) throws Exception {

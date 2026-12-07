@@ -3,6 +3,7 @@ package example.tasks;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
+import io.github.acwilan.laravel4j.core.SessionAuth;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 
@@ -11,6 +12,7 @@ final class DatabaseProvider implements ServiceProvider {
     private final int poolSize;
     private HikariDataSource database;
     private Tasks tasks;
+    private SessionAuth auth;
 
     DatabaseProvider(Settings.Database settings, int poolSize) {
         this.settings = settings;
@@ -25,11 +27,16 @@ final class DatabaseProvider implements ServiceProvider {
         config.setPassword(settings.password());
         config.setMaximumPoolSize(poolSize);
         database = new HikariDataSource(config);
+        auth = new SessionAuth(database);
         tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
     }
 
     Tasks tasks() {
         return tasks;
+    }
+
+    SessionAuth auth() {
+        return auth;
     }
 
     @Override

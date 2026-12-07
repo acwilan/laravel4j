@@ -16,7 +16,7 @@ java -jar target/{{APP_NAME}}.jar
 ```
 
 Open [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks). Maven builds the
-React app and bundles its assets into the JAR. Re-run `./mvnw package` and restart
+React app and bundles its assets into the JAR. Create an account to manage your own tasks. Re-run `./mvnw package` and restart
 the app after changing Java or React code. Stop the database with
 `docker compose down`. Compose keeps database contents in its named volume.
 
@@ -32,9 +32,9 @@ the app after changing Java or React code. Stop the database with
 | `DB_POOL_SIZE` | `10` |
 
 These defaults match the included Compose database. If port 5432 is in use,
-set `POSTGRES_PORT` for Compose and point `DB_URL` at that port. The starter
-is a local demo with shared task data. Configure an application-specific
-database and credentials for other environments.
+set `POSTGRES_PORT` for Compose and point `DB_URL` at that port. Configure an application-specific database and credentials for other environments.
+Tasks from before the ownership migration stay in the database with a null owner
+until assigned to an account.
 
 `HTTP_PORT` accepts integers from 0 to 65535. Use 0 to let the OS select a
 port. `DB_POOL_SIZE` sets the maximum number of connections in the server's
@@ -47,7 +47,7 @@ that needs attention and omit its value.
 - `Settings` reads environment values into typed settings. `Main` lists the
   providers in startup order.
 - `DatabaseProvider` creates the connection pool and Tasks repository.
-  `WebProvider` mounts the assets and passes the repository to `TaskRoutes`.
+  `WebProvider` mounts the assets and wires account routes, task routes, and `TaskPolicy`.
 - `TaskRoutes` maps server-owned URLs to page and form handlers.
 - `TaskInput` declares form rules and `Tasks` contains typed jOOQ queries.
 - `frontend/pages` contains the Inertia pages.
