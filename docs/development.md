@@ -22,7 +22,7 @@ commands.
 
 | Module | Responsibility | Where to test changes |
 | --- | --- | --- |
-| [core](../core/pom.xml) | Typed environment configuration, provider and Jetty lifecycle, routing, middleware, HTTP types, sessions, and validation | `EnvironmentTest`, `RouterTest`, `ApplicationTest` |
+| [core](../core/pom.xml) | Typed environment configuration, provider and Jetty lifecycle, routing, middleware, HTTP types, sessions, and validation | `EnvironmentTest`, `RouterTest`, `ApplicationTest`, `RequestTest` |
 | [inertia](../inertia/pom.xml) | HTML and JSON page responses, asset versions, redirects, CSRF, and validation errors | `InertiaTest` |
 | [cli](../cli/pom.xml) | Executable project generator and the files copied into each starter | Generate a fresh app and run its settings, HTTP, and browser tests |
 
