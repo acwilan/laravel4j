@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test.beforeEach(async ({ page }) => {
+async function register(page: Page) {
     await page.goto('/register');
     await page.getByLabel('Email').fill(`${randomUUID()}@example.test`);
     await page.getByLabel('Password').fill('Generated test password');
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page).toHaveURL(/\/tasks$/);
-});
+}
+
+test.beforeEach(async ({ page }) => register(page));
 
 test('the task form redirects and displays validation errors once', async ({ page }) => {
     // Given
@@ -80,4 +82,68 @@ test('verification links use the URL fragment and show rejected link errors', as
     expect(new URL(verification.url()).search).toBe('');
     expect(verification.postDataJSON()).toEqual({ token });
     await expect(page.getByRole('alert')).toHaveText('This link is invalid or has expired.');
+});
+
+test('independent accounts can manage only their own tasks', async ({ page, browser, baseURL }) => {
+    // Given two signed-in accounts with separate browser storage
+    const otherContext = await browser.newContext({ baseURL });
+    try {
+        const other = await otherContext.newPage();
+        await register(other);
+        const accounts = [
+            { page, title: `First ${randomUUID()}` },
+            { page: other, title: `Second ${randomUUID()}` },
+        ];
+        const tasks = [];
+        for (const account of accounts) {
+            await account.page.getByRole('link', { name: 'New task' }).click();
+            await account.page.getByLabel('Title').fill(account.title);
+            await account.page.getByRole('button', { name: 'Save task' }).click();
+            const edit = account.page.getByRole('link', { name: `Edit ${account.title}` });
+            await expect(edit).toBeVisible();
+            const editPath = (await edit.getAttribute('href'))!;
+            tasks.push({ ...account, editPath, path: editPath.replace(/\/edit$/, '') });
+        }
+
+        // When both accounts try to access the other task before editing their own
+        for (const [own, foreign] of [[tasks[0], tasks[1]], [tasks[1], tasks[0]]]) {
+            await own.page.goto('/tasks');
+            await expect(own.page.getByText(foreign.title, { exact: true })).toHaveCount(0);
+            const deniedWrites = await own.page.evaluate(async (path) => {
+                const script = document.querySelector('script[data-page="app"]')!;
+                const { props } = JSON.parse(script.textContent!);
+                const results = [];
+                for (const method of ['PATCH', 'DELETE']) {
+                    const response = await fetch(path, {
+                        method,
+                        headers: { 'X-CSRF-Token': props.csrfToken, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ title: 'Foreign edit', completed: true }),
+                    });
+                    results.push(response.status);
+                }
+                return results;
+            }, foreign.path);
+            const deniedRead = await own.page.goto(foreign.editPath);
+            expect(deniedWrites).toEqual([404, 404]);
+            expect(deniedRead?.status()).toBe(404);
+
+            await own.page.goto('/tasks');
+            await own.page.getByRole('link', { name: `Edit ${own.title}` }).click();
+            await expect(own.page.getByLabel('Title')).toHaveValue(own.title);
+            await own.page.getByLabel('Title').fill(`${own.title} edited`);
+            await own.page.getByRole('button', { name: 'Save task' }).click();
+        }
+
+        // Then both tasks still exist with only their owners' edits, and each owner can delete theirs
+        for (const task of tasks) {
+            await task.page.reload();
+            const edited = `${task.title} edited`;
+            const remove = task.page.getByRole('button', { name: `Delete ${edited}` });
+            await expect(remove).toBeVisible();
+            await remove.click();
+            await expect(task.page.getByText(edited, { exact: true })).toHaveCount(0);
+        }
+    } finally {
+        await otherContext.close();
+    }
 });

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.core.Json;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,6 +55,57 @@ final class TasksIT {
 
         // Then
         assertThat(appliedMigrations()).isEqualTo(3);
+    }
+
+    @Test
+    void upgradesLegacyTasksWithoutGrantingAccessUntilAssigned() throws Exception {
+        // Given a V1 schema with an existing completed task
+        var database = Settings.Database.from(Environment.system());
+        String schema = "legacy_" + UUID.randomUUID().toString().replace("-", "");
+        String url = database.jdbcUrl() + (database.jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + schema;
+        UUID id = UUID.randomUUID();
+        String path = "/tasks/" + id;
+        try (var admin = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
+             var schemaSql = admin.createStatement()) {
+            schemaSql.execute("CREATE SCHEMA " + schema);
+            try (var legacy = DriverManager.getConnection(url, database.user(), database.password())) {
+                Flyway.configure().dataSource(url, database.user(), database.password()).target("1").load().migrate();
+                try (var insert = legacy.prepareStatement("INSERT INTO tasks VALUES (?, 'Legacy task', true)")) {
+                    insert.setObject(1, id);
+                    insert.executeUpdate();
+                }
+
+                // When the operator upgrades, then assigns the task to one of two new accounts
+                assertThat(runCommand(url, "upgrade", "migrate")).isZero();
+                try (var app = start("upgraded", url); var other = new RunningApp(null, app.address)) {
+                    String owner = app.register();
+                    String otherEmail = other.register();
+                    var unassignedList = app.visit("/tasks");
+                    var unassignedRead = app.visit(path + "/edit");
+                    var unassignedUpdate = app.mutate("PATCH", path, Map.of("title", "Changed", "completed", false), true);
+                    var unassignedDelete = app.mutate("DELETE", path, Map.of(), true);
+                    int unknownAccount = runCommand(url, "unknown-account", "assign-task", id.toString(), "missing@example.test");
+                    int assigned = runCommand(url, "assign", "assign-task", id.toString(), owner);
+                    int reassigned = runCommand(url, "reassign", "assign-task", id.toString(), otherEmail);
+
+                    // Then the original data is visible only to the selected owner
+                    assertThat(page(unassignedList.body()).at("/props/tasks").isEmpty()).isTrue();
+                    assertThat(unassignedRead.statusCode()).isEqualTo(404);
+                    assertThat(unassignedUpdate.statusCode()).isEqualTo(404);
+                    assertThat(unassignedDelete.statusCode()).isEqualTo(404);
+                    assertThat(unknownAccount).isNotZero();
+                    assertThat(assigned).withFailMessage(() -> read(logs.resolve("assign.log"))).isZero();
+                    assertThat(reassigned).isNotZero();
+                    var task = findTask(app.visit("/tasks"), "Legacy task");
+                    assertThat(task.path("id").asText()).isEqualTo(id.toString());
+                    assertThat(task.path("completed").asBoolean()).isTrue();
+                    assertThat(page(other.visit("/tasks").body()).at("/props/tasks").isEmpty()).isTrue();
+                    assertThat(other.visit(path + "/edit").statusCode()).isEqualTo(404);
+                }
+            } finally {
+                schemaSql.execute("DROP SCHEMA " + schema + " CASCADE");
+            }
+        }
     }
 
     @Test
@@ -248,8 +301,11 @@ final class TasksIT {
             var input = Map.of("title", title, "completed", false);
             assertThat(owner.mutate("POST", "/tasks", input, true).statusCode()).isEqualTo(303);
             String path = "/tasks/" + findTask(owner.visit("/tasks"), title).path("id").asText();
+            String visitorTitle = "Visitor task " + UUID.randomUUID();
             if (signedIn) {
                 visitor.register();
+                assertThat(visitor.mutate("POST", "/tasks", Map.of("title", visitorTitle, "completed", false), true)
+                        .statusCode()).isEqualTo(303);
             }
 
             // When the visitor requests the task list and attempts to read and mutate the task
@@ -261,7 +317,15 @@ final class TasksIT {
             // Then
             if (signedIn) {
                 assertThat(list.statusCode()).isEqualTo(200);
-                assertThat(page(list.body()).at("/props/tasks").isEmpty()).isTrue();
+                assertThat(page(list.body()).at("/props/tasks").size()).isEqualTo(1);
+                String visitorPath = "/tasks/" + findTask(list, visitorTitle).path("id").asText();
+                assertThat(owner.visit(visitorPath + "/edit").statusCode()).isEqualTo(404);
+                assertThat(owner.mutate("PATCH", visitorPath, input, true).statusCode()).isEqualTo(404);
+                assertThat(owner.mutate("DELETE", visitorPath, Map.of(), true).statusCode()).isEqualTo(404);
+                assertThat(visitor.mutate("PATCH", visitorPath, Map.of("title", visitorTitle, "completed", true), true)
+                        .statusCode()).isEqualTo(303);
+                assertThat(findTask(visitor.visit("/tasks"), visitorTitle).path("completed").asBoolean()).isTrue();
+                assertThat(visitor.mutate("DELETE", visitorPath, Map.of(), true).statusCode()).isEqualTo(303);
             } else {
                 assertThat(list.statusCode()).isEqualTo(303);
                 assertThat(list.headers().firstValue("Location")).contains("/sign-in");
@@ -325,19 +389,39 @@ final class TasksIT {
     }
 
     private static void migrate(Path log) throws Exception {
-        Process process = new ProcessBuilder(java(), "-jar", jar(), "migrate")
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        assertThat(runCommand(null, log, "migrate")).withFailMessage(() -> read(log)).isZero();
+    }
+
+    private int runCommand(String url, String label, String... args) throws Exception {
+        return runCommand(url, logs.resolve(label + ".log"), args);
+    }
+
+    private static int runCommand(String url, Path log, String... args) throws Exception {
+        var commandLine = new ArrayList<>(List.of(java(), "-jar", jar()));
+        commandLine.addAll(List.of(args));
+        var command = new ProcessBuilder(commandLine).redirectErrorStream(true).redirectOutput(log.toFile());
+        if (url != null) {
+            command.environment().put("DB_URL", url);
+        }
+        Process process = command.start();
         try {
-            assertThat(process.waitFor(45, TimeUnit.SECONDS)).as("migration completed within 45 seconds").isTrue();
-            assertThat(process.exitValue()).withFailMessage(() -> read(log)).isZero();
+            assertThat(process.waitFor(45, TimeUnit.SECONDS)).withFailMessage(() -> read(log)).isTrue();
+            return process.exitValue();
         } finally {
             stop(process);
         }
     }
 
     private RunningApp start(String label) throws Exception {
+        return start(label, null);
+    }
+
+    private RunningApp start(String label, String url) throws Exception {
         Path log = logs.resolve("serve-" + label + ".log");
         var command = new ProcessBuilder(java(), "-jar", jar()).redirectErrorStream(true).redirectOutput(log.toFile());
+        if (url != null) {
+            command.environment().put("DB_URL", url);
+        }
         command.environment().put("HTTP_HOST", "127.0.0.1");
         command.environment().put("HTTP_PORT", "0");
         command.environment().put("DB_POOL_SIZE", "2");
@@ -398,8 +482,12 @@ final class TasksIT {
         private static final String PASSWORD = "Generated test password";
 
         RunningApp(Process process, int port) throws Exception {
+            this(process, "http://127.0.0.1:" + port);
+        }
+
+        RunningApp(Process process, String address) throws Exception {
             this.process = process;
-            this.address = "http://127.0.0.1:" + port;
+            this.address = address;
             try {
                 var response = send(request("/sign-in").build());
                 assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);

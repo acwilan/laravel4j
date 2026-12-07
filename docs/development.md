@@ -218,7 +218,9 @@ app built with the previous supported version. Use a test database with at least
 one existing task and a starter with a local customization. After following the
 [application upgrade steps](application-guide.md#upgrade-an-existing-preview-app),
 check that the task and customization are present and that the app still starts
-against the same database.
+against the same database. When upgrading from the shared Tasks starter, check
+that the legacy task is hidden after migration and appears only for the account
+selected by [the assignment command](application-guide.md#authorization-policies).
 
 ### Test account email locally
 
