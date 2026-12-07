@@ -37,6 +37,11 @@ public final class Validation implements AutoCloseable {
         return input;
     }
 
+    @Override
+    public void close() {
+        factory.close();
+    }
+
     private <T> Stream<ConstraintViolation<T>> violations(T input) {
         return factory.getValidator().validate(input).stream()
                 .sorted(Comparator.comparing(ConstraintViolation<T>::getMessage));
@@ -53,10 +58,5 @@ public final class Validation implements AutoCloseable {
         Response response() {
             return Response.json(422, Map.of("message", getMessage(), "errors", errors));
         }
-    }
-
-    @Override
-    public void close() {
-        factory.close();
     }
 }
