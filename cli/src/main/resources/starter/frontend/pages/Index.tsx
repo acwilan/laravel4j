@@ -29,7 +29,12 @@ export default function Index({ tasks, csrfToken }: Props) {
             <Head title="Tasks" />
             <header className="page-header">
                 <h1>Tasks</h1>
-                <Link className="button primary" href="/tasks/new">New task</Link>
+                <div className="row-actions">
+                    <Link className="button primary" href="/tasks/new">New task</Link>
+                    <button type="button" onClick={() => router.post('/sign-out', {}, {
+                        headers: { 'X-CSRF-Token': csrfToken },
+                    })}>Sign out</button>
+                </div>
             </header>
             {tasks.length === 0 ? (
                 <p className="panel empty">No tasks yet.</p>

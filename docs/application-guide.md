@@ -110,6 +110,29 @@ The `guest` handler can return a redirect to the sign-in page or a 401 response.
 Use `auth.currentUser(request)` to read the current account ID and email. A guest
 lookup returns empty without creating a session.
 
+## Authorization policies
+
+Create an `Authorization<User, Ability>` registry during startup and register a
+policy for each resource class. Inject the registry into the route handlers that
+load those resources. Policies receive the current user, the requested ability,
+and the loaded resource.
+
+```java
+var authorization = new Authorization<SessionAuth.User, TaskAbility>();
+authorization.register(OwnedTask.class, new TaskPolicy());
+```
+
+Call `authorization.allows(auth.currentUser(request), ability, resource)` before
+rendering a resource, validating mutation input, or writing changes. The
+registry denies guests and resolves policies by the resource's exact class.
+
+The Tasks starter scopes lists to the signed-in account and records that
+account as the owner on creation. Its task policy checks ownership for edit
+reads, updates, and deletes. Denied requests for a task return 404, the same
+response as a missing task. Tasks created before the ownership migration keep
+their data with a null owner. If you need those rows in the UI, assign them to
+the appropriate accounts explicitly in the database.
+
 ## Password hashing and application encryption
 
 Both APIs are in `io.github.acwilan.laravel4j.core`. When setting a password,
@@ -150,7 +173,8 @@ values before retiring the former key and account for backups that still need it
 | --- | --- |
 | `src/main/java/example/tasks/Main.java` and `Settings.java` | Read typed environment settings and choose the command and providers. |
 | `src/main/java/example/tasks/DatabaseProvider.java` and `WebProvider.java` | Create services, mount Vite assets, and wire routes. |
-| `src/main/java/example/tasks/TaskRoutes.java` | Maps HTTP requests to handlers and chooses JSON responses, Inertia pages, or redirects. |
+| `src/main/java/example/tasks/AccountRoutes.java` | Handles registration, sign-in, and sign-out. |
+| `src/main/java/example/tasks/TaskRoutes.java` and `TaskPolicy.java` | Handle task requests and enforce ownership at the route boundary. |
 | `src/main/java/example/tasks/TaskInput.java` and `Task.java` | Define form input and stored task data as Java records. |
 | `src/main/java/example/tasks/Tasks.java` | Queries PostgreSQL through jOOQ and maps results to task records. |
 | `src/main/resources/db/migration/` | Holds versioned Flyway SQL migrations. |
@@ -174,8 +198,8 @@ The application calls `register()` on every provider in list order, then calls
 `boot(Router)` in the same order before Jetty starts accepting requests. Create
 owned services during registration and wire routes to them during boot. Pass
 dependencies through constructors. In the starter, `DatabaseProvider` registers
-the Tasks repository, and `WebProvider` injects it into `TaskRoutes` along with
-the Inertia adapter and validator.
+the Tasks repository and session authentication. `WebProvider` injects them into
+`TaskRoutes` along with the Inertia adapter, validator, and authorization registry.
 
 Release owned resources in `close()`, including resources acquired during a
 registration that fails partway through. The application closes providers in
@@ -184,19 +208,20 @@ standalone router, use `Application.start(host, port, router)`.
 
 ## Add a JSON route
 
-Add this line inside `TaskRoutes.register`. The generated class already imports
-`Response` and has access to the `tasks` repository.
+Add this route inside `TaskRoutes.register`. Use the session account to scope
+the JSON list according to the same rules as the task index.
 
 ```java
-router.get("/api/tasks", request -> Response.json(200, tasks.all()));
+router.get("/api/tasks", request -> {
+    var user = auth.currentUser(request)
+            .orElseThrow(() -> new HttpException(401, "Sign in required"));
+    return Response.json(200, tasks.forOwner(user.id()))
+            .withHeader("Cache-Control", "private, no-store");
+});
 ```
 
-Rebuild with `./mvnw package`, restart the application JAR, and request the new
-route.
-
-```sh
-curl -i http://127.0.0.1:8080/api/tasks
-```
+Rebuild with `./mvnw package`, restart the application JAR, and visit
+`http://127.0.0.1:8080/api/tasks` in your signed-in browser.
 
 Register method-specific routes with `get`, `post`, `patch`, `delete`, or
 `on(method, path, handler)`. A path such as `/tasks/{id}/edit` exposes its ID
@@ -320,12 +345,13 @@ Subsequent Inertia visits receive a JSON page object.
 
 For a form like the starter's task editor, follow the existing create handler.
 
-1. Read the JSON body into a record with `request.json(TaskInput.class)`.
-2. Call `validation.errors(input)` to get field messages from Jakarta Bean
+1. Require a signed-in account or authorize access to the existing task.
+2. Read the JSON body into a record with `request.json(TaskInput.class)`.
+3. Call `validation.errors(input)` to get field messages from Jakarta Bean
    Validation annotations.
-3. If validation fails, return `inertia.invalid(request, "/tasks/new", errors)`.
+4. If validation fails, return `inertia.invalid(request, "/tasks/new", errors)`.
    The adapter returns a `303` redirect and flashes the errors for one page visit.
-4. Save valid input through the repository, then return
+5. Save valid input through the repository, then return
    `inertia.redirect(request, "/tasks")`.
 
 The browser sends the page's `csrfToken` prop in the `X-CSRF-Token` header when

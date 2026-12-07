@@ -1,13 +1,18 @@
 package example.tasks;
 
+import io.github.acwilan.laravel4j.core.Authorization;
 import io.github.acwilan.laravel4j.core.HttpException;
 import io.github.acwilan.laravel4j.core.Request;
 import io.github.acwilan.laravel4j.core.Response;
 import io.github.acwilan.laravel4j.core.Router;
+import io.github.acwilan.laravel4j.core.SessionAuth;
+import io.github.acwilan.laravel4j.core.SessionAuth.User;
 import io.github.acwilan.laravel4j.core.Validation;
 import io.github.acwilan.laravel4j.inertia.Inertia;
 
+import java.sql.SQLException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 final class TaskRoutes {
@@ -15,17 +20,23 @@ final class TaskRoutes {
     private final Inertia inertia;
     private final Validation validation;
 
-    TaskRoutes(Tasks tasks, Inertia inertia, Validation validation) {
+    private final SessionAuth auth;
+    private final Authorization<User, TaskPolicy.Ability> authorization;
+
+    TaskRoutes(Tasks tasks, Inertia inertia, Validation validation, SessionAuth auth,
+               Authorization<User, TaskPolicy.Ability> authorization) {
         this.tasks = tasks;
         this.inertia = inertia;
         this.validation = validation;
+        this.auth = auth;
+        this.authorization = authorization;
     }
 
     void register(Router router) {
         router.get("/", request -> inertia.redirect(request, "/tasks"));
         router.group("/tasks", inertia.middleware(), routes -> {
             routes.get("/", this::index);
-            routes.get("/new", inertia.render("Tasks/Form", Map.of()));
+            routes.get("/new", this::newTask);
             routes.get("/{id}/edit", this::edit);
             routes.post("/", this::create);
             routes.patch("/{id}", this::update);
@@ -33,44 +44,66 @@ final class TaskRoutes {
         });
     }
 
-    private Response index(Request request) {
-        return inertia.render(request, "Tasks/Index", Map.of("tasks", tasks.all()));
+    private Response index(Request request) throws SQLException {
+        var user = auth.currentUser(request);
+        if (user.isEmpty()) {
+            return inertia.redirect(request, "/sign-in");
+        }
+        return inertia.render(request, "Tasks/Index", Map.of("tasks", tasks.forOwner(user.get().id())));
     }
 
-    private Response edit(Request request) {
-        Task task = tasks.find(taskId(request)).orElseThrow(TaskRoutes::missing);
+    private Response newTask(Request request) throws SQLException {
+        if (auth.currentUser(request).isEmpty()) {
+            return inertia.redirect(request, "/sign-in");
+        }
+        return inertia.render(request, "Tasks/Form", Map.of());
+    }
+
+    private Response edit(Request request) throws SQLException {
+        Task task = authorizedTask(auth.currentUser(request), TaskPolicy.Ability.VIEW, taskId(request));
         return inertia.render(request, "Tasks/Form", Map.of("task", task));
     }
 
-    private Response create(Request request) {
+    private Response create(Request request) throws SQLException {
+        User user = auth.currentUser(request).orElseThrow(() -> new HttpException(401, "Sign in required"));
         TaskInput input = request.json(TaskInput.class);
         Map<String, String> errors = validation.errors(input);
         if (!errors.isEmpty()) {
             return inertia.invalid(request, "/tasks/new", errors);
         }
-        tasks.create(input);
+        tasks.create(user.id(), input);
         return inertia.redirect(request, "/tasks");
     }
 
-    private Response update(Request request) {
-        UUID id = taskId(request);
+    private Response update(Request request) throws SQLException {
+        var user = auth.currentUser(request);
+        UUID id = authorizedTask(user, TaskPolicy.Ability.UPDATE, taskId(request)).id();
         TaskInput input = request.json(TaskInput.class);
         Map<String, String> errors = validation.errors(input);
         if (!errors.isEmpty()) {
-            tasks.find(id).orElseThrow(TaskRoutes::missing);
             return inertia.invalid(request, "/tasks/" + id + "/edit", errors);
         }
-        if (!tasks.update(id, input)) {
+        if (!tasks.update(id, user.orElseThrow().id(), input)) {
             throw missing();
         }
         return inertia.redirect(request, "/tasks");
     }
 
-    private Response delete(Request request) {
-        if (!tasks.delete(taskId(request))) {
+    private Response delete(Request request) throws SQLException {
+        var user = auth.currentUser(request);
+        UUID id = authorizedTask(user, TaskPolicy.Ability.DELETE, taskId(request)).id();
+        if (!tasks.delete(id, user.orElseThrow().id())) {
             throw missing();
         }
         return inertia.redirect(request, "/tasks");
+    }
+
+    private Task authorizedTask(Optional<User> user, TaskPolicy.Ability ability, UUID id) {
+        var resource = tasks.find(id).orElseThrow(TaskRoutes::missing);
+        if (!authorization.allows(user, ability, resource)) {
+            throw missing();
+        }
+        return resource.task();
     }
 
     private static UUID taskId(Request request) {
