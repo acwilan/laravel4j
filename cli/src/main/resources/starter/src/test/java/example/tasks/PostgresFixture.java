@@ -14,6 +14,11 @@ final class PostgresFixture implements AutoCloseable {
         execute("CREATE SCHEMA " + schema);
     }
 
+    @Override
+    public void close() throws SQLException {
+        execute("DROP SCHEMA " + schema + " CASCADE");
+    }
+
     Settings.Database settings() {
         String url = database.jdbcUrl();
         String separator = url.contains("?") ? "&" : "?";
@@ -31,10 +36,5 @@ final class PostgresFixture implements AutoCloseable {
              var statement = connection.createStatement()) {
             statement.execute(sql);
         }
-    }
-
-    @Override
-    public void close() throws SQLException {
-        execute("DROP SCHEMA " + schema + " CASCADE");
     }
 }

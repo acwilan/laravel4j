@@ -32,6 +32,11 @@ final class InertiaTestClient implements AutoCloseable {
         this.origin = origin;
     }
 
+    @Override
+    public void close() {
+        client.close();
+    }
+
     void open(String path) throws IOException, InterruptedException {
         var response = send(request(path).GET().build());
         assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);
@@ -101,10 +106,5 @@ final class InertiaTestClient implements AutoCloseable {
     private void updatePageState(JsonNode page) {
         version = page.path("version").asText();
         token = page.at("/props/csrfToken").asText();
-    }
-
-    @Override
-    public void close() {
-        client.close();
     }
 }
