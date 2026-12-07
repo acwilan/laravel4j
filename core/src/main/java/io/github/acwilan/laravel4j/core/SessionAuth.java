@@ -1,0 +1,102 @@
+package io.github.acwilan.laravel4j.core;
+
+import javax.sql.DataSource;
+import java.sql.SQLException;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+
+/** PostgreSQL accounts authenticated through the HTTP session. */
+public final class SessionAuth {
+    private static final String USER_ID = "laravel4j.auth.userId";
+
+    private final DataSource database;
+    private final String dummyHash = PasswordHasher.hash(new char[0]);
+
+    public SessionAuth(DataSource database) {
+        this.database = Objects.requireNonNull(database);
+    }
+
+    public record User(long id, String email) {}
+
+    /** Registers and signs in a user. An empty result indicates a duplicate email. */
+    public Optional<User> register(Request request, String email, char[] password) throws SQLException {
+        String normalized = normalize(email);
+        if (normalized.isEmpty() || password.length == 0) {
+            throw new IllegalArgumentException("Email and password are required");
+        }
+        String hash = PasswordHasher.hash(password);
+        User user;
+        try (var connection = database.getConnection();
+             var insert = connection.prepareStatement("""
+                     INSERT INTO laravel4j_users (email, password_hash) VALUES (?, ?)
+                     ON CONFLICT (email) DO NOTHING RETURNING id
+                     """)) {
+            insert.setString(1, normalized);
+            insert.setString(2, hash);
+            try (var rows = insert.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+                user = new User(rows.getLong("id"), normalized);
+            }
+        }
+        authenticate(request, user);
+        return Optional.of(user);
+    }
+
+    /** Signs in a user. An empty result indicates invalid credentials. */
+    public Optional<User> signIn(Request request, String email, char[] password) throws SQLException {
+        String normalized = normalize(email);
+        User user = null;
+        String hash = dummyHash;
+        try (var connection = database.getConnection();
+             var select = connection.prepareStatement(
+                     "SELECT id, password_hash FROM laravel4j_users WHERE email = ?")) {
+            select.setString(1, normalized);
+            try (var rows = select.executeQuery()) {
+                if (rows.next()) {
+                    user = new User(rows.getLong("id"), normalized);
+                    hash = rows.getString("password_hash");
+                }
+            }
+        }
+        if (!PasswordHasher.verify(password, hash) || user == null) {
+            return Optional.empty();
+        }
+        authenticate(request, user);
+        return Optional.of(user);
+    }
+
+    public void signOut(Request request) {
+        request.existingSession().ifPresent(Session::invalidate);
+    }
+
+    public Optional<User> currentUser(Request request) throws SQLException {
+        Optional<Long> id = request.existingSession().flatMap(session -> session.get(USER_ID, Long.class));
+        if (id.isEmpty()) {
+            return Optional.empty();
+        }
+        try (var connection = database.getConnection();
+             var select = connection.prepareStatement("SELECT email FROM laravel4j_users WHERE id = ?")) {
+            select.setLong(1, id.get());
+            try (var rows = select.executeQuery()) {
+                return rows.next() ? Optional.of(new User(id.get(), rows.getString("email"))) : Optional.empty();
+            }
+        }
+    }
+
+    public Middleware requireUser(Handler guest) {
+        Objects.requireNonNull(guest);
+        return (request, next) -> currentUser(request).isPresent() ? next.handle(request) : guest.handle(request);
+    }
+
+    private static String normalize(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static void authenticate(Request request, User user) {
+        request.renewSessionId();
+        request.session().put(USER_ID, user.id());
+    }
+}
