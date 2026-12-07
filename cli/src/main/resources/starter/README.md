@@ -33,14 +33,36 @@ the app after changing Java or React code. Stop the database with
 
 These defaults match the included Compose database. If port 5432 is in use,
 set `POSTGRES_PORT` for Compose and point `DB_URL` at that port. Configure an application-specific database and credentials for other environments.
-Tasks from before the ownership migration stay in the database with a null owner
-until assigned to an account.
 
 `HTTP_PORT` accepts integers from 0 to 65535. Use 0 to let the OS select a
 port. `DB_POOL_SIZE` sets the maximum number of connections in the server's
 HikariCP pool and must be a positive integer. `migrate` reads only the database
 URL, username, and password. Configuration validation errors name the variable
 that needs attention and omit its value.
+
+## Assign tasks from an older installation
+
+Back up the database and run the packaged app's `migrate` command against it.
+The ownership migration preserves existing tasks. Rows without an owner stay
+hidden from all accounts until assigned.
+
+Have each intended owner register, then use your database console to identify
+the unowned rows and match their IDs to the intended accounts.
+
+```sql
+SELECT id, title, completed FROM tasks WHERE owner_id IS NULL ORDER BY title, id;
+```
+
+With the same `DB_URL`, `DB_USER`, and `DB_PASSWORD` used for migration, run
+one command per task.
+
+```sh
+java -jar target/{{APP_NAME}}.jar assign-task 01234567-89ab-cdef-0123-456789abcdef owner@example.test
+```
+
+The command exits with an error if the task is missing, already owned, or the
+account does not exist. After a successful assignment, the owner sees the task
+on their next visit to `/tasks`.
 
 ## Where to make changes
 
@@ -58,7 +80,9 @@ that needs attention and omit its value.
 
 Use a local PostgreSQL test database. The HTTP suite applies migrations, starts
 the packaged app on an available port, exercises CRUD, and checks persistence
-across a restart. The browser smoke test starts its own application process on
+across a restart. It also checks user isolation and upgrades an isolated V1
+schema before assigning a legacy task. The Chromium suite checks isolation
+using independent sessions and starts its own application process on
 port 18080. Set `PLAYWRIGHT_PORT` if that port is in use.
 
 ```sh

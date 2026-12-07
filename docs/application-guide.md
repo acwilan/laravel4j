@@ -149,8 +149,18 @@ The Tasks starter scopes lists to the signed-in account and records that
 account as the owner on creation. Its task policy checks ownership for edit
 reads, updates, and deletes. Denied requests for a task return 404, the same
 response as a missing task. Tasks created before the ownership migration keep
-their data with a null owner. If you need those rows in the UI, assign them to
-the appropriate accounts explicitly in the database.
+their data with a null owner. After running the packaged app's `migrate`
+command, have the intended owners register. Use your database console to list
+unowned rows with `SELECT id, title FROM tasks WHERE owner_id IS NULL`, then
+assign each selected task by UUID and account email.
+
+```sh
+java -jar target/demo.jar assign-task 01234567-89ab-cdef-0123-456789abcdef owner@example.test
+```
+
+Use the same database settings as for migration. The command assigns only
+unowned tasks to existing accounts. Refresh the owner's task list to see the
+assigned row.
 
 ## Password hashing and application encryption
 
