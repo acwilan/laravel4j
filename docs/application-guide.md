@@ -407,6 +407,33 @@ submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
 receives `403`.
 
+## Run application commands
+
+```sh
+java -jar target/demo.jar --help
+java -jar target/demo.jar help serve
+java -jar target/demo.jar serve --host 127.0.0.1 --port 8081
+java -jar target/demo.jar db:seed --no-interaction owner@example.test
+```
+
+Run the JAR without a command to start the server. `serve` accepts a host and an
+integer port from 0 through 65535. The flags override `HTTP_HOST` and
+`HTTP_PORT`. Use port 0 to let the OS choose a free port. Use `<command> --help`
+to see each command’s parameters and options.
+
+With a terminal, `db:seed` and `assign-task` ask for missing arguments and retry
+invalid prompt responses. Press Ctrl+D to end input and cancel the command.
+In scripts, pass all arguments and use `-n` or `--no-interaction` to disable
+prompts even when a terminal is attached. With redirected input the app also
+requires explicit arguments. Commands return 0 for success or help, 1 for an
+execution failure, and 2 for invalid or missing command input.
+
+The starter registers application commands as Picocli `@Command` methods in
+`example.tasks.Main`. Declare options with `@Option` and positional inputs with
+`@Parameters`. Put the description and value label on each declaration so they
+appear in help. Keep business logic in the application service called by the
+command.
+
 ## Change the schema and rebuild
 
 Add a new SQL file under `src/main/resources/db/migration`, such as

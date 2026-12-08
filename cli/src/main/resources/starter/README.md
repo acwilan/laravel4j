@@ -20,6 +20,21 @@ React app and bundles its assets into the JAR. Create an account to manage your 
 the app after changing Java or React code. Stop the database with
 `docker compose down`. Compose keeps database contents in its named volume.
 
+### Application commands
+
+```sh
+java -jar target/{{APP_NAME}}.jar --help
+java -jar target/{{APP_NAME}}.jar help serve
+java -jar target/{{APP_NAME}}.jar serve --host 127.0.0.1 --port 8081
+```
+
+`serve` accepts an integer port from 0 through 65535. The host and port flags
+override the corresponding environment variables. `db:seed` and `assign-task`
+prompt for missing arguments in a terminal. Pass all arguments and
+`--no-interaction` (or `-n`) in scripts so the command always runs without input.
+Exit codes are 0 for success or help, 1 for execution failure, and 2 for invalid
+or missing input.
+
 ### Configuration
 
 | Environment variable | Local default |
