@@ -53,6 +53,20 @@ the database history and exits with `0` for consistent history, including on a
 fresh schema with pending migrations. A checksum mismatch exits with `1` and
 prints the affected migration. Connection and command errors also exit with `1`.
 
+## Seed demo tasks
+
+After running `migrate` and registering a development account, seed two demo
+tasks for that account with the packaged app.
+
+```sh
+java -jar target/{{APP_NAME}}.jar db:seed owner@example.test
+```
+
+The command requires an existing account and uses the configured database.
+Each account gets stable task IDs and fixed creation timestamps. Rerunning the
+command preserves existing tasks, including edits, and recreates deleted demo
+tasks. The seed runs in a single transaction.
+
 ## Assign tasks from an older installation
 
 Back up the database and run the packaged app's `migrate` command against it.

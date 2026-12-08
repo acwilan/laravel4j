@@ -8,6 +8,7 @@ import org.flywaydb.core.Flyway;
 import org.jooq.Query;
 import org.jooq.SQLDialect;
 import org.jooq.conf.ParamType;
+import org.jooq.exception.DataAccessException;
 import org.jooq.impl.CallbackExecuteListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,7 @@ import static example.tasks.InertiaTestClient.assertRedirect;
 import static example.tasks.InertiaTestClient.assertValidationError;
 import static example.tasks.InertiaTestClient.page;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.fail;
 
 final class TasksIT {
@@ -64,16 +66,15 @@ final class TasksIT {
         // Given
         try (var app = start("creation-query"); var db = new Database(database.settings(), 2, SQLDialect.POSTGRES)) {
             String email = app.register();
-            long owner = seedTasks(email, 2);
+            long owner = ownerId(email);
             var legacyId = new UUID(0, 1);
             var trackedId = new UUID(0, 2);
-            try (var connection = database.connect();
-                 var insert = connection.prepareStatement(
-                         "INSERT INTO task_creations (task_id, created_at) VALUES (?, ?)")) {
-                insert.setObject(1, trackedId);
-                insert.setObject(2, OffsetDateTime.parse("2025-06-01T14:30:00+02:00"));
-                insert.executeUpdate();
-            }
+            var fixture = TaskFactory.forOwner(owner, "Same title");
+            db.transaction(transaction -> {
+                fixture.withId(legacyId).create(transaction);
+                fixture.withId(trackedId).completed()
+                        .createdAt(OffsetDateTime.parse("2025-06-01T14:30:00+02:00")).create(transaction);
+            });
             List<Query> queries = new ArrayList<>();
             db.sql().configuration().setAppending(new CallbackExecuteListener().onExecuteStart(
                     context -> queries.add(context.query())));
@@ -97,7 +98,15 @@ final class TasksIT {
     void servesStablePageBoundariesWhenTitlesTie() throws Exception {
         // Given
         try (var app = start("page-boundaries")) {
-            seedTasks(app.register(), Tasks.PAGE_SIZE + 1);
+            long owner = ownerId(app.register());
+            try (var db = new Database(database.settings(), 1, SQLDialect.POSTGRES)) {
+                var fixture = TaskFactory.forOwner(owner, "Same title");
+                db.transaction(transaction -> {
+                    for (int i = Tasks.PAGE_SIZE + 1; i > 0; i--) {
+                        fixture.withId(new UUID(0, i)).create(transaction);
+                    }
+                });
+            }
 
             // When
             var first = page(app.visit("/tasks").body()).path("props");
@@ -566,23 +575,92 @@ final class TasksIT {
         }
     }
 
-    private long seedTasks(String email, int count) throws Exception {
+    @Test
+    void seedsDeterministicTasksForTheSelectedAccount() throws Exception {
+        // Given
+        String email = "seed@example.test";
+        String url = database.settings().jdbcUrl();
+        try (var app = start("seed-owner"); var db = new Database(database.settings(), 1, SQLDialect.POSTGRES)) {
+            app.authenticate("/register", email);
+            long owner = ownerId(email);
+            long otherOwner = ownerId(app.register());
+            var tasks = new Tasks(db);
+
+            // When
+            int exit = runCommand(url, "seed", "db:seed", " SEED@example.test ");
+
+            // Then
+            assertThat(exit).withFailMessage(() -> read(logs.resolve("seed.log"))).isZero();
+            var seeded = tasks.pageForOwner(owner, 1).tasks();
+            assertThat(seeded).containsExactly(
+                    new Tasks.ListedTask(UUID.fromString("38a72557-af67-3747-9e3f-cd383f20f6b9"),
+                            "Create a Tasks account", true, "2025-01-01T00:00:00Z"),
+                    new Tasks.ListedTask(UUID.fromString("7adf2bee-a402-38a8-82a7-3d5cc946559e"),
+                            "Review the Tasks starter", false, "2025-01-01T00:00:00Z"));
+            assertThat(tasks.forOwner(otherOwner)).isEmpty();
+        }
+    }
+
+    @Test
+    void rerunsSeedWithoutDuplicatingTasksOrOverwritingEdits() throws Exception {
+        // Given
+        try (var app = start("seed-rerun"); var db = new Database(database.settings(), 1, SQLDialect.POSTGRES)) {
+            String email = app.register();
+            String url = database.settings().jdbcUrl();
+            assertThat(runCommand(url, "seed-first", "db:seed", email)).isZero();
+            long owner = ownerId(email);
+            var tasks = new Tasks(db);
+            var id = tasks.forOwner(owner).getFirst().id();
+            assertThat(tasks.update(id, owner, new TaskInput("Edited demo task", false))).isTrue();
+            var before = tasks.pageForOwner(owner, 1).tasks();
+
+            // When
+            int exit = runCommand(url, "seed-again", "db:seed", email);
+
+            // Then
+            assertThat(exit).withFailMessage(() -> read(logs.resolve("seed-again.log"))).isZero();
+            assertThat(tasks.pageForOwner(owner, 1).tasks()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void refusesToSeedAnUnknownAccount() throws Exception {
+        // Given
+        String url = database.settings().jdbcUrl();
+        Path log = logs.resolve("seed-unknown.log");
+
+        // When
+        int exit = runCommand(url, log, "db:seed", "missing@example.test");
+
+        // Then
+        assertThat(exit).isNotZero();
+        assertThat(read(log)).contains("Seed account does not exist.");
+        assertThat(recordedCreations()).isZero();
+    }
+
+    @Test
+    void taskFactoryRequiresAnExistingOwner() {
+        // Given
+        try (var db = new Database(database.settings(), 1, SQLDialect.POSTGRES)) {
+            var fixture = TaskFactory.forOwner(-1, "Orphan task");
+
+            // When
+            var failure = catchThrowableOfType(DataAccessException.class,
+                    () -> db.transaction(fixture::create));
+
+            // Then
+            assertThat(failure).isNotNull();
+            assertThat(failure.sqlState()).isEqualTo("23503");
+        }
+    }
+
+    private long ownerId(String email) throws Exception {
         try (var connection = database.connect();
-             var account = connection.prepareStatement("SELECT id FROM laravel4j_users WHERE email = ?");
-             var insert = connection.prepareStatement(
-                     "INSERT INTO tasks (id, title, completed, owner_id) VALUES (?, 'Same title', ?, ?)")) {
+             var account = connection.prepareStatement("SELECT id FROM laravel4j_users WHERE email = ?")) {
             account.setString(1, email);
             try (var user = account.executeQuery()) {
                 assertThat(user.next()).isTrue();
-                long owner = user.getLong(1);
-                for (int i = count; i > 0; i--) {
-                    insert.setObject(1, new UUID(0, i));
-                    insert.setBoolean(2, i % 2 == 0);
-                    insert.setLong(3, owner);
-                    insert.addBatch();
-                }
-                insert.executeBatch();
-                return owner;
+                return user.getLong(1);
             }
         }
     }
@@ -677,7 +755,7 @@ final class TasksIT {
         commandLine.addAll(List.of(args));
         var command = new ProcessBuilder(commandLine).redirectErrorStream(true).redirectOutput(log.toFile());
         command.environment().put("DB_URL", url);
-        // Migration and assignment use direct connections.
+        // Database commands do not use the web server pool settings.
         command.environment().put("DB_POOL_SIZE", "unused-by-cli");
         Process process = command.start();
         try {

@@ -95,6 +95,12 @@ To use an existing PostgreSQL 18 test database, set `DB_URL`, `DB_USER`, and
 set `POSTGRES_PORT` for Compose and use that port in `DB_URL`.
 `docker compose down` stops the local database and preserves its named volume.
 
+Use the starter's `TaskFactory.forOwner(ownerId, title)` in feature tests to
+build an independent task fixture. Chain `withId`, `completed`, and
+`createdAt` to set fixture state, then pass `fixture::create` to
+`Database.transaction`. Register an account in the test's isolated schema
+before creating owned tasks. The demo seed is optional.
+
 ## Publish Laravel4j
 
 The [Release workflow](../.github/workflows/release.yml) publishes the parent
