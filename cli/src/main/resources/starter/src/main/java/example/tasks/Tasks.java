@@ -1,20 +1,26 @@
 package example.tasks;
 
 import io.github.acwilan.laravel4j.database.Database;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 final class Tasks {
+    static final int PAGE_SIZE = 20;
+
     private static final Table<Record> TABLE = DSL.table(DSL.name("tasks"));
     private static final Table<Record> CREATIONS = DSL.table(DSL.name("task_creations"));
     private static final Field<UUID> TASK_ID = DSL.field(DSL.name("task_id"), UUID.class);
+    private static final Field<String> CREATED_AT = DSL.field(DSL.name("created_at"), OffsetDateTime.class)
+            .convertFrom(String.class, timestamp -> timestamp == null ? null : timestamp.toInstant().toString());
     private static final Field<UUID> ID = DSL.field(DSL.name("id"), UUID.class);
     private static final Field<String> TITLE = DSL.field(DSL.name("title"), String.class);
     private static final Field<Boolean> COMPLETED = DSL.field(DSL.name("completed"), Boolean.class);
@@ -22,6 +28,8 @@ final class Tasks {
     private static final Field<Long> OWNER_ID = DSL.field(DSL.name("owner_id"), Long.class);
 
     record OwnedTask(Task task, Long ownerId) {}
+    record ListedTask(UUID id, String title, boolean completed, String createdAt) {}
+    record Page(List<ListedTask> tasks, int number, boolean hasNext) {}
 
     private final Database database;
     private final DSLContext sql;
@@ -32,12 +40,26 @@ final class Tasks {
     }
 
     List<Task> forOwner(long ownerId) {
-        return sql.select(ID, TITLE, COMPLETED).from(TABLE).where(OWNER_ID.eq(ownerId))
+        return sql.select(ID, TITLE, COMPLETED).from(TABLE).where(ownedBy(ownerId))
                 .orderBy(TITLE.asc(), ID.asc()).fetch(Tasks::task);
     }
 
+    Page pageForOwner(long ownerId, int page) {
+        if (page < 1) {
+            throw new IllegalArgumentException("Page must be positive");
+        }
+        var rows = sql.select(ID, TITLE, COMPLETED, CREATED_AT)
+                .from(TABLE.leftJoin(CREATIONS).on(ID.eq(TASK_ID)))
+                .where(ownedBy(ownerId))
+                .orderBy(TITLE.asc(), ID.asc())
+                .limit(PAGE_SIZE + 1).offset((page - 1L) * PAGE_SIZE)
+                .fetch(row -> listedTask(task(row), row.get(CREATED_AT)));
+        boolean hasNext = rows.size() > PAGE_SIZE;
+        return new Page(List.copyOf(rows.subList(0, Math.min(rows.size(), PAGE_SIZE))), page, hasNext);
+    }
+
     Optional<OwnedTask> find(UUID id) {
-        return sql.select(ID, TITLE, COMPLETED, OWNER_ID).from(TABLE).where(ID.eq(id))
+        return sql.select(ID, TITLE, COMPLETED, OWNER_ID).from(TABLE).where(withId(id))
                 .fetchOptional(row -> new OwnedTask(task(row), row.get(OWNER_ID)));
     }
 
@@ -53,11 +75,23 @@ final class Tasks {
 
     boolean update(UUID id, long ownerId, TaskInput input) {
         return sql.update(TABLE).set(TITLE, input.title()).set(COMPLETED, input.completed())
-                .where(ID.eq(id).and(OWNER_ID.eq(ownerId))).execute() == 1;
+                .where(withId(id).and(ownedBy(ownerId))).execute() == 1;
     }
 
     boolean delete(UUID id, long ownerId) {
-        return sql.deleteFrom(TABLE).where(ID.eq(id).and(OWNER_ID.eq(ownerId))).execute() == 1;
+        return sql.deleteFrom(TABLE).where(withId(id).and(ownedBy(ownerId))).execute() == 1;
+    }
+
+    private static Condition ownedBy(long ownerId) {
+        return OWNER_ID.eq(ownerId);
+    }
+
+    private static Condition withId(UUID id) {
+        return ID.eq(id);
+    }
+
+    private static ListedTask listedTask(Task task, String createdAt) {
+        return new ListedTask(task.id(), task.title(), task.completed(), createdAt);
     }
 
     private static Task task(Record row) {

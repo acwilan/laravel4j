@@ -147,3 +147,30 @@ test('independent accounts can manage only their own tasks', async ({ page, brow
         await otherContext.close();
     }
 });
+
+test('the task index links between pages', async ({ page }) => {
+    // Given
+    const csrfToken = await page.locator('script[data-page="app"]').evaluate(
+        script => JSON.parse(script.textContent!).props.csrfToken,
+    );
+    for (let number = 1; number <= 21; number++) {
+        const response = await page.request.post('/tasks', {
+            headers: { 'X-CSRF-Token': csrfToken, 'X-Inertia': 'true' },
+            data: { title: `Task ${String(number).padStart(2, '0')}`, completed: false },
+            maxRedirects: 0,
+        });
+        expect(response.status()).toBe(303);
+    }
+    await page.reload();
+
+    // When
+    await page.getByRole('link', { name: 'Next' }).click();
+
+    // Then
+    await expect(page).toHaveURL(/\/tasks\?page=2$/);
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    const lastTask = page.getByRole('listitem').filter({ hasText: 'Task 21' });
+    await expect(lastTask.locator('time')).toHaveAttribute('datetime', /Z$/);
+    await expect(page.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/tasks');
+    await expect(page.getByRole('link', { name: 'Next' })).toHaveCount(0);
+});

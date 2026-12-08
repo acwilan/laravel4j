@@ -3,7 +3,12 @@ package example.tasks;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.database.Database;
 import org.flywaydb.core.Flyway;
+import org.jooq.Query;
+import org.jooq.SQLDialect;
+import org.jooq.conf.ParamType;
+import org.jooq.impl.CallbackExecuteListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +56,87 @@ final class TasksIT {
     void dropSchema() throws Exception {
         if (database != null) {
             database.close();
+        }
+    }
+
+    @Test
+    void bindsOwnerAndLoadsOptionalCreationInOneQuery() throws Exception {
+        // Given
+        try (var app = start("creation-query"); var db = new Database(database.settings(), 2, SQLDialect.POSTGRES)) {
+            String email = app.register();
+            long owner = seedTasks(email, 2);
+            var legacyId = new UUID(0, 1);
+            var trackedId = new UUID(0, 2);
+            db.sql().execute("insert into task_creations values (?, ?)", trackedId,
+                    OffsetDateTime.parse("2025-06-01T14:30:00+02:00"));
+            List<Query> queries = new ArrayList<>();
+            db.sql().configuration().setAppending(new CallbackExecuteListener().onExecuteStart(
+                    context -> queries.add(context.query())));
+            var tasks = new Tasks(db);
+
+            // When
+            var page = tasks.pageForOwner(owner, 1);
+
+            // Then
+            assertThat(page.tasks()).containsExactly(
+                    new Tasks.ListedTask(legacyId, "Same title", false, null),
+                    new Tasks.ListedTask(trackedId, "Same title", true, "2025-06-01T12:30:00Z"));
+            assertThat(queries).singleElement().satisfies(query -> {
+                assertThat(query.getSQL(ParamType.INDEXED)).contains("\"owner_id\" = ?");
+                assertThat(query.getBindValues().getFirst()).isEqualTo(owner);
+            });
+        }
+    }
+
+    @Test
+    void servesStablePageBoundariesWhenTitlesTie() throws Exception {
+        // Given
+        try (var app = start("page-boundaries")) {
+            seedTasks(app.register(), Tasks.PAGE_SIZE + 1);
+
+            // When
+            var first = page(app.visit("/tasks").body()).path("props");
+            var second = page(app.visit("/tasks?page=2").body()).path("props");
+
+            // Then
+            assertThat(first.path("tasks").size()).isEqualTo(Tasks.PAGE_SIZE);
+            for (int i = 0; i < Tasks.PAGE_SIZE; i++) {
+                assertThat(first.path("tasks").get(i).path("id").asText()).isEqualTo(new UUID(0, i + 1).toString());
+            }
+            assertThat(first.path("hasNextPage").asBoolean()).isTrue();
+            assertThat(second.path("tasks").size()).isOne();
+            assertThat(second.at("/tasks/0/id").asText()).isEqualTo(new UUID(0, Tasks.PAGE_SIZE + 1).toString());
+            assertThat(second.path("pageNumber").asInt()).isEqualTo(2);
+            assertThat(second.path("hasNextPage").asBoolean()).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc", "2147483648", "1&page=2"})
+    void rejectsInvalidTaskPageNumbers(String pageNumber) throws Exception {
+        // Given
+        try (var app = start("invalid-page")) {
+            app.register();
+
+            // When
+            var response = app.visit("/tasks?page=" + pageNumber);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    void redirectsAnEmptyLaterPage() throws Exception {
+        // Given
+        try (var app = start("empty-page")) {
+            app.register();
+
+            // When
+            var response = app.visit("/tasks?page=2147483647");
+
+            // Then
+            assertThat(response.headers().firstValue("Location")).contains("/tasks");
         }
     }
 
@@ -405,6 +492,27 @@ final class TasksIT {
             assertThat(update.statusCode()).isEqualTo(404);
             assertThat(delete.statusCode()).isEqualTo(404);
             assertThat(findTask(owner.visit("/tasks"), title).path("completed").asBoolean()).isFalse();
+        }
+    }
+
+    private long seedTasks(String email, int count) throws Exception {
+        try (var connection = database.connect();
+             var account = connection.prepareStatement("SELECT id FROM laravel4j_users WHERE email = ?");
+             var insert = connection.prepareStatement(
+                     "INSERT INTO tasks (id, title, completed, owner_id) VALUES (?, 'Same title', ?, ?)")) {
+            account.setString(1, email);
+            try (var user = account.executeQuery()) {
+                assertThat(user.next()).isTrue();
+                long owner = user.getLong(1);
+                for (int i = count; i > 0; i--) {
+                    insert.setObject(1, new UUID(0, i));
+                    insert.setBoolean(2, i % 2 == 0);
+                    insert.setLong(3, owner);
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+                return owner;
+            }
         }
     }
 
