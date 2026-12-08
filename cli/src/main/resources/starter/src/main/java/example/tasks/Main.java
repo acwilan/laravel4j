@@ -1,5 +1,6 @@
 package example.tasks;
 
+import example.tasks.extension.GreetingProvider;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
@@ -17,7 +18,9 @@ import picocli.CommandLine.ScopeType;
 import picocli.CommandLine.Spec;
 
 import java.io.Console;
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
@@ -142,6 +145,44 @@ public final class Main implements Callable<Integer> {
         assignTask(Settings.database(environment), task, account);
     }
 
+    @Command(name = "make:controller", description = "Generate a Java controller.")
+    void makeController(
+            @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
+            String name) throws IOException {
+        generate(SourceGenerator.Kind.CONTROLLER, name);
+    }
+
+    @Command(name = "make:middleware", description = "Generate a Java middleware.")
+    void makeMiddleware(
+            @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
+            String name) throws IOException {
+        generate(SourceGenerator.Kind.MIDDLEWARE, name);
+    }
+
+    @Command(name = "make:provider", description = "Generate a Java provider.")
+    void makeProvider(
+            @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
+            String name) throws IOException {
+        generate(SourceGenerator.Kind.PROVIDER, name);
+    }
+
+    @Command(name = "make:test", description = "Generate a Java test.")
+    void makeTest(
+            @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
+            String name) throws IOException {
+        generate(SourceGenerator.Kind.TEST, name);
+    }
+
+    private void generate(SourceGenerator.Kind kind, String name) throws IOException {
+        Path path;
+        try {
+            path = SourceGenerator.create(Path.of(""), kind, name);
+        } catch (IllegalArgumentException exception) {
+            throw invalid(exception.getMessage());
+        }
+        command.commandLine().getOut().println("Created " + path);
+    }
+
     private <T> T input(String value, String label, String question, Function<String, T> parser) {
         try {
             return prompts.required(value, label, question, !noInteraction, parser);
@@ -218,7 +259,9 @@ public final class Main implements Callable<Integer> {
 
     private void serve(Settings settings) throws Exception {
         var database = new DatabaseProvider(settings.database(), settings.poolSize());
-        var providers = List.of(database, new WebProvider(database, settings.mail().origin(), Mailer.smtp(settings.mail())));
+        var providers = List.of(database,
+                new WebProvider(database, settings.mail().origin(), Mailer.smtp(settings.mail())),
+                new GreetingProvider());
         try (Application app = Application.start(settings.host(), settings.port(), providers)) {
             Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
             Runtime.getRuntime().addShutdownHook(shutdown);

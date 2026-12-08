@@ -62,6 +62,19 @@ final class TasksIT {
     }
 
     @Test
+    void servesTheExplicitlyRegisteredGreetingExtension() throws Exception {
+        // Given
+        try (var app = start("greeting-extension")) {
+            // When
+            var response = app.visit("/extensions/greeting");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).isEqualTo("Hello from the greeting extension.");
+        }
+    }
+
+    @Test
     void bindsOwnerAndLoadsOptionalCreationInOneQuery() throws Exception {
         // Given
         try (var app = start("creation-query"); var db = new Database(database.settings(), 2, SQLDialect.POSTGRES)) {

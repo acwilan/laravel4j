@@ -40,3 +40,6 @@ src/main/java/example/tasks/TaskFactory.java
 src/main/java/example/tasks/DemoSeeder.java
 src/main/java/example/tasks/Prompts.java
 src/test/java/example/tasks/CommandsTest.java
+src/main/java/example/tasks/SourceGenerator.java
+src/main/java/example/tasks/extension/GreetingProvider.java
+src/test/java/example/tasks/SourceGeneratorTest.java

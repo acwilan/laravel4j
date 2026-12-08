@@ -111,7 +111,10 @@ docker compose down
 Use `java -jar "$framework_dir/cli/target/laravel4j-cli.jar" --help` for
 generator usage. The generated project's `CommandsTest` cases run without
 PostgreSQL and cover help, argument errors, and prompting. Run them with
-`./mvnw test -Dtest=CommandsTest` from the generated project.
+`./mvnw test -Dtest=CommandsTest,SourceGeneratorTest` from the generated
+project. The generator tests cover scaffold placement, invalid names, and
+preservation of an edited file on repeat generation. The feature suite
+also checks the sample extension route through the packaged app.
 
 Java feature tests create and drop a PostgreSQL schema per test. Use a test
 role with permission to create schemas. Playwright uses the app’s configured
