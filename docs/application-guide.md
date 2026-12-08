@@ -443,6 +443,20 @@ and with `1` if validation fails, for example when an applied migration's
 checksum differs. Both commands leave the schema and migration history intact
 and exit with `1` if they cannot connect or run.
 
+### Seed demo tasks
+
+After running `migrate` and registering a development account, seed two demo
+tasks for that account with the packaged app.
+
+```sh
+java -jar target/demo.jar db:seed owner@example.test
+```
+
+The command requires an existing account and uses the configured database.
+Each account gets stable task IDs and fixed creation timestamps. Rerunning the
+command preserves existing tasks, including edits, and recreates deleted demo
+tasks. The seed runs in a single transaction.
+
 ## Group database writes in a transaction
 
 The starter uses `laravel4j-database` for its HikariCP pool and jOOQ context.

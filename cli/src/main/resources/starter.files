@@ -36,3 +36,5 @@ src/main/resources/db/migration/V3__add_account_recovery.sql
 src/main/resources/db/migration/V4__record_task_creations.sql
 src/test/java/example/tasks/InertiaTestClient.java
 src/test/java/example/tasks/PostgresFixture.java
+src/main/java/example/tasks/TaskFactory.java
+src/main/java/example/tasks/DemoSeeder.java

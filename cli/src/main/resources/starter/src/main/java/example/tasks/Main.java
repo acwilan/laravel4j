@@ -2,8 +2,10 @@ package example.tasks;
 
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import org.flywaydb.core.Flyway;
+import org.jooq.SQLDialect;
 
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -32,6 +34,16 @@ public final class Main {
                         }
                     }
                 }
+            }
+            case "db:seed" -> {
+                if (args.length != 2 || args[1].isBlank()) {
+                    throw usage();
+                }
+                var settings = Settings.database(Environment.system());
+                try (var database = new Database(settings, 1, SQLDialect.POSTGRES)) {
+                    DemoSeeder.seed(database, args[1].strip().toLowerCase(Locale.ROOT));
+                }
+                System.out.println("Demo tasks seeded.");
             }
             case "assign-task" -> {
                 if (args.length != 3) {
@@ -121,6 +133,6 @@ public final class Main {
 
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException("Usage: java -jar <app>.jar "
-                + "[serve | migrate | migrate:status | migrate:validate | assign-task <task-id> <account-email>]");
+                + "[serve | migrate | migrate:status | migrate:validate | db:seed <account-email> | assign-task <task-id> <account-email>]");
     }
 }
