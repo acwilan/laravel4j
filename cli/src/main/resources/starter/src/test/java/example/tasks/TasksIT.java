@@ -157,6 +157,71 @@ final class TasksIT {
         assertThat(appliedMigrations()).isEqualTo(4);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void reportsPendingOrAppliedMigrations(boolean migrated) throws Exception {
+        // Given
+        try (var fixture = new PostgresFixture(Settings.database(Environment.system()))) {
+            String url = migrated ? database.settings().jdbcUrl() : fixture.settings().jdbcUrl();
+            Path log = logs.resolve("migration-status.log");
+
+            // When
+            int exitCode = runCommand(url, log, "migrate:status");
+
+            // Then
+            String output = read(log);
+            assertThat(exitCode).withFailMessage(() -> output).isZero();
+            String state = migrated ? "Success" : "Pending";
+            assertThat(output).containsPattern("(?m)^1\\s+" + state + "\\s+");
+            assertThat(output).containsPattern("(?m)^4\\s+" + state + "\\s+");
+            assertThat(output).doesNotContain(migrated ? "Pending" : "Success");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void validatesFreshAndMigratedSchemasWithoutApplyingMigrations(boolean migrated) throws Exception {
+        // Given
+        try (var fixture = new PostgresFixture(Settings.database(Environment.system()))) {
+            var target = migrated ? database : fixture;
+            Path log = logs.resolve("migration-validate.log");
+
+            // When
+            int exitCode = runCommand(target.settings().jdbcUrl(), log, "migrate:validate");
+
+            // Then
+            String output = read(log);
+            assertThat(exitCode).withFailMessage(() -> output).isZero();
+            assertThat(output).contains("Migration validation passed.");
+            if (migrated) {
+                assertThat(appliedMigrations()).isEqualTo(4);
+            } else {
+                try (var connection = fixture.connect(); var statement = connection.createStatement();
+                     var result = statement.executeQuery("SELECT to_regclass('flyway_schema_history')")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString(1)).isNull();
+                }
+            }
+        }
+    }
+
+    @Test
+    void rejectsMigrationChecksumMismatch() throws Exception {
+        // Given
+        try (var connection = database.connect(); var statement = connection.createStatement()) {
+            assertThat(statement.executeUpdate(
+                    "UPDATE flyway_schema_history SET checksum = checksum # 1 WHERE version = '1'")).isOne();
+        }
+        Path log = logs.resolve("migration-checksum.log");
+
+        // When
+        int exitCode = runCommand(database.settings().jdbcUrl(), log, "migrate:validate");
+
+        // Then
+        assertThat(exitCode).isEqualTo(1);
+        assertThat(read(log)).contains("Migration checksum mismatch for migration version 1");
+    }
+
     @Test
     void upgradesLegacyTasksWithoutGrantingAccessUntilAssigned() throws Exception {
         // Given a V1 schema with an existing completed task

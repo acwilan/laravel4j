@@ -36,9 +36,22 @@ set `POSTGRES_PORT` for Compose and point `DB_URL` at that port. Configure an ap
 
 `HTTP_PORT` accepts integers from 0 to 65535. Use 0 to let the OS select a
 port. `DB_POOL_SIZE` sets the maximum number of connections in the server's
-HikariCP pool and must be a positive integer. `migrate` reads only the database
-URL, username, and password. Configuration validation errors name the variable
+HikariCP pool and must be a positive integer. Migration commands read only the
+database URL, username, and password. Configuration validation errors name the variable
 that needs attention and omit its value.
+
+## Inspect and validate migrations
+
+```sh
+java -jar target/{{APP_NAME}}.jar migrate:status
+java -jar target/{{APP_NAME}}.jar migrate:validate
+```
+
+Both commands leave the database intact. Status lists migrations and exits with
+`0` when the report succeeds. Validation checks the packaged migrations against
+the database history and exits with `0` for consistent history, including on a
+fresh schema with pending migrations. A checksum mismatch exits with `1` and
+prints the affected migration. Connection and command errors also exit with `1`.
 
 ## Assign tasks from an older installation
 

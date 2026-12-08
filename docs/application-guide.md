@@ -428,6 +428,21 @@ The generated README lists the defaults and how to change the Compose database
 port. Rebuilding the JAR also rebuilds the frontend and packages its Vite manifest
 and hashed assets.
 
+Inspect migration state and validate history before applying migrations:
+
+```sh
+java -jar target/demo.jar migrate:status
+java -jar target/demo.jar migrate:validate
+```
+
+`migrate:status` lists each migration's version, Flyway state, and description.
+It exits with `0` when Flyway can read the status, including on a fresh schema.
+`migrate:validate` compares the packaged migrations with the database history.
+It exits with `0` when history is consistent, even if migrations are pending,
+and with `1` if validation fails, for example when an applied migration's
+checksum differs. Both commands leave the schema and migration history intact
+and exit with `1` if they cannot connect or run.
+
 ## Group database writes in a transaction
 
 The starter uses `laravel4j-database` for its HikariCP pool and jOOQ context.
