@@ -480,16 +480,21 @@ submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
 receives `403`.
 
-## Queue background jobs in PostgreSQL
+<a id="queue-background-jobs-in-postgresql"></a>
 
-Apply the starter's `V5__create_job_queue.sql` migration with the packaged
-`migrate` command. Existing applications can copy that SQL into their next
-Flyway migration. The queue API is in `laravel4j-database` and takes a
-PostgreSQL `DSLContext`.
+## Queue background jobs
 
-Dispatch with a stable job type, a text payload, a maximum number of attempts,
-and a fixed retry delay. Use the transaction's context to commit or roll back
-dispatch together with application writes.
+The starter defaults to PostgreSQL. Run the packaged `migrate` command to
+apply the queue migrations. If your app was generated before queue operations
+were added, copy the SQL from `V6__add_queue_operations.sql` into your next
+Flyway migration. Apply V5 first if your app has no queue tables. Drain older
+workers before applying the queue upgrade and start the upgraded workers
+afterward.
+
+Dispatch through `QueueBackend` with a stable job type, a text payload, a
+maximum number of attempts, and a fixed retry delay. PostgreSQL dispatch can
+use the transaction's context to commit or roll back dispatch together with
+application writes.
 
 ```java
 import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
@@ -502,46 +507,88 @@ database.transaction(transaction -> {
 });
 ```
 
-The starter's `queue:work` command uses the same database settings as
-`migrate`. It registers `task.complete`, which marks a task complete by UUID.
-Register your own handlers by adding entries to the map passed to
-`QueueWorker` in `Main`. The worker supplies the job UUID, type, payload, and
-current attempt number to the handler. Keep job types and payload formats
-readable by workers as you deploy changes.
+Set `QUEUE_BACKEND` to select the backend used by the starter's queue
+commands. Construct the same adapter in your producer with the same connection
+settings. The starter registers `task.complete`, which marks a task complete by
+UUID and still uses the application's PostgreSQL database with any backend.
+Register your own handlers in the map passed to `QueueWorker` in `Main`. The
+handler receives the job UUID, type, payload, and current attempt number.
+
+| Backend | Adapter and settings |
+| --- | --- |
+| `postgres` | `PostgresQueue` in `laravel4j-database`. Uses `DB_URL`, `DB_USER`, and `DB_PASSWORD` like `migrate`. |
+| `redis` | `RedisQueue` in `laravel4j-redis`. Set `REDIS_URL` and optionally `QUEUE_REDIS_NAMESPACE` (default `default`). Use the same namespace in workers and producers. |
+| `sqs` | `SqsQueue` in `laravel4j-database`. Set `SQS_QUEUE_URL` to a standard queue URL. The AWS SDK resolves region and credentials through its default chains. `SQS_ENDPOINT` optionally points to an emulator. The failure journal uses the same PostgreSQL settings as `migrate`. |
 
 ```sh
 java -jar target/demo.jar migrate
 java -jar target/demo.jar queue:work
 java -jar target/demo.jar queue:work --once
+java -jar target/demo.jar queue:status
+java -jar target/demo.jar queue:failed --limit 50
+java -jar target/demo.jar queue:inspect "$job_id"
+java -jar target/demo.jar queue:retry "$job_id"
 ```
 
-Run the worker as a separate process under a supervisor that restarts it
-after failures. Start multiple copies to process jobs concurrently. Each
-poll can process one job and archive one expired final attempt. `--once`
-exits after one poll, even if no jobs are ready. The default idle poll interval
-is 1000 milliseconds (`--poll-ms`) and the default lease is 90 seconds
-(`--lease-seconds`). Set the lease longer than a handler's expected runtime.
-Leases expire without renewal or forced handler cancellation.
+`queue:status` reports ready, in-flight, delayed, and failed counts. An expired
+final lease counts as ready until a worker archives it. `queue:failed` lists
+recent failures without printing payloads. `queue:inspect` shows the failure
+details and payload for a UUID. Treat that output as application data.
+`queue:retry` returns the job to the same backend with its UUID, payload and
+retry policy intact and a fresh attempt budget. For PostgreSQL failures
+created before V6, retry uses the recorded attempt count as the budget and zero
+backoff because V5 did not record the original backoff.
 
-- A claim locks and skips rows already being claimed by other workers. It
-  consumes one attempt and commits before running the handler.
-- A successful handler removes the job if it still owns a live lease. A
-  handler exception or an unknown job type releases the job after its fixed
-  backoff. On the final attempt, the worker atomically moves the job to
-  `laravel4j_failed_jobs` with the original ID, type, payload, attempt count,
-  failure timestamp and exception class or a queue error description.
-- If a worker exits or is interrupted before settling the job, the next
-  attempt is eligible at lease expiry. This recovery uses the lease duration
-  as its delay. If the attempt budget is exhausted, the next poll archives
-  the job. An expired attempt cannot settle a later claim.
-- Delivery is at least once. A worker may complete its side effects and exit
-  before acknowledging the job, or a handler may still be running when
-  another worker claims the expired lease. Make handlers idempotent. For
-  example, apply a repeatable state update or record the job ID under a
-  unique constraint in the same transaction as the side effect.
+Run workers under a process supervisor. Start multiple copies for concurrency.
+`--once` exits after one poll, even if the queue is empty. The default idle
+poll interval is 1000 milliseconds (`--poll-ms`) and the default lease is
+90 seconds (`--lease-seconds`). Set the lease longer than expected handler
+runtime. Workers do not renew leases or forcibly cancel a handler. On
+`SIGTERM` or `SIGINT`, the packaged worker wakes from an idle wait and
+finishes any poll or job already in progress, including acknowledgment. Give
+the supervisor enough time for the handler and acknowledgment before it
+force-kills the process.
 
-Laravel's [queue documentation](https://laravel.com/php/docs/13.x/queues)
-describes the database queue, retry delays, failed jobs, and worker deployment.
+An exception or unknown job type releases a job after its fixed backoff
+unless it was the final attempt. After a crash, a worker can receive the job
+again after its lease expires. A worker archives the job after the final
+attempt fails or the final lease expires. Delivery is at least once. Keep
+handlers idempotent, for example by recording the job UUID under a unique
+constraint in the same transaction as the handler's side effects.
+
+### Backend limits
+
+- PostgreSQL uses row locks with `SKIP LOCKED`. Failed-job moves and retries
+  are atomic. Job leases prevent expired attempts from settling newer claims.
+- Redis uses Lua to atomically claim, settle, archive, and retry jobs. Use a
+  standalone Redis 7 or later instance with persistence and a non-evicting
+  policy for queue data. Namespaces accept letters, digits, colon, underscore
+  and hyphen. Lease and backoff durations are limited to 365 days.
+- SQS uses receipt handles and the approximate receive count. Ready, in-flight
+  and delayed counts are approximate and may lag. Jobs released with backoff
+  remain invisible and count as in flight until their visibility timeout ends.
+  The standard queue may
+  deliver duplicates and does not guarantee order. Use a dedicated queue
+  with zero delivery delay, and omit a native redrive policy or set it above
+  the largest job attempt budget so Laravel4j can archive an expired final
+  attempt on the next receive. The worker needs `sqs:ReceiveMessage`,
+  `sqs:DeleteMessage`, and `sqs:ChangeMessageVisibility`. Use
+  `sqs:GetQueueAttributes` for status and `sqs:SendMessage` for dispatch and
+  manual retry.
+- SQS rounds leases and backoff up to whole seconds. SQS visibility is capped
+  at 12 hours from receive, so choose a backoff that fits in the remaining
+  visibility window. SQS message size and retention limits apply to the
+  serialized job. A failure is journaled before its SQS message is deleted.
+  Retried journal rows are kept to suppress re-archiving a redelivered
+  original SQS message. Keep those rows for at least the queue's message
+  retention period. Sending a retry and committing PostgreSQL are separate
+  operations. An ambiguous send or a crash after sending can lead to another
+  copy of the retried job with the same UUID.
+
+Laravel's [Queues](https://laravel.com/php/docs/13.x/queues) guide describes
+connection selection, worker signals, and failed-job retry. Its
+[Horizon](https://laravel.com/php/docs/13.x/horizon) guide describes Redis queue
+monitoring and graceful worker termination.
 
 ## Run application commands
 

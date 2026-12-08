@@ -52,6 +52,11 @@
             <version>${laravel4j.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.github.acwilan.laravel4j</groupId>
+            <artifactId>laravel4j-redis</artifactId>
+            <version>${laravel4j.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <version>42.7.10</version>

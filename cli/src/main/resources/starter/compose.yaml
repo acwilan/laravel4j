@@ -15,6 +15,23 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:8.2-alpine
+    profiles: [queues]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  sqs:
+    image: softwaremill/elasticmq-native:1.6.16
+    profiles: [queues]
+    ports:
+      - "127.0.0.1:9324:9324"
+
   mail:
     image: axllent/mailpit:v1.27.8
     profiles: [mail]

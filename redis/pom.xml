@@ -16,6 +16,11 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.github.acwilan.laravel4j</groupId>
+            <artifactId>laravel4j-database</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>redis.clients</groupId>
             <artifactId>jedis</artifactId>
             <version>6.2.0</version>

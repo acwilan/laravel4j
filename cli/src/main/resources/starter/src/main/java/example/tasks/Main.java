@@ -6,7 +6,10 @@ import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import io.github.acwilan.laravel4j.database.queue.QueueBackend;
 import io.github.acwilan.laravel4j.database.queue.QueueWorker;
+import io.github.acwilan.laravel4j.database.queue.SqsQueue;
+import io.github.acwilan.laravel4j.redis.RedisQueue;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.jooq.SQLDialect;
@@ -18,10 +21,12 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.ScopeType;
 import picocli.CommandLine.Spec;
+import software.amazon.awssdk.services.sqs.SqsClient;
 
 import java.io.Console;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.net.URI;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -31,6 +36,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 
 @Command(name = "java -jar <app>.jar", description = "Run the Tasks application.")
@@ -128,7 +134,7 @@ public final class Main implements Callable<Integer> {
                 ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
     }
 
-    @Command(name = "queue:work", description = "Process jobs from the PostgreSQL queue.")
+    @Command(name = "queue:work", description = "Process jobs from the configured queue.")
     void workQueue(
             @Option(names = "--once", description = "Poll once and exit.") boolean once,
             @Option(names = "--lease-seconds", defaultValue = "90", description = "Lease duration in seconds.")
@@ -138,17 +144,71 @@ public final class Main implements Callable<Integer> {
         if (leaseSeconds < 1 || pollMillis < 1) {
             throw invalid("Lease and poll interval must be positive.");
         }
-        try (var database = new Database(Settings.database(environment), 1, SQLDialect.POSTGRES)) {
-            var tasks = new Tasks(database);
-            var worker = new QueueWorker(new PostgresQueue(database.sql()),
-                    Map.of("task.complete", job -> tasks.completeFromQueue(UUID.fromString(job.payload()))),
-                    Duration.ofSeconds(leaseSeconds));
-            if (once) {
-                worker.workOne();
+        withQueue((queue, database) -> {
+            if (database == null) {
+                try (var taskDatabase = queueDatabase()) {
+                    workQueue(queue, taskDatabase, once, leaseSeconds, pollMillis);
+                }
             } else {
-                worker.run(Duration.ofMillis(pollMillis));
+                workQueue(queue, database, once, leaseSeconds, pollMillis);
             }
+            return CommandLine.ExitCode.OK;
+        });
+    }
+
+    @Command(name = "queue:status", description = "Show queue counts.")
+    int queueStatus() throws InterruptedException {
+        return withQueue((queue, database) -> {
+            var status = queue.status();
+            command.commandLine().getOut().printf("Ready: %d%nIn flight: %d%nDelayed: %d%nFailed: %d%n",
+                    status.ready(), status.inFlight(), status.delayed(), status.failed());
+            if (status.approximate()) {
+                command.commandLine().getOut().println("SQS active counts are approximate.");
+            }
+            return CommandLine.ExitCode.OK;
+        });
+    }
+
+    @Command(name = "queue:failed", description = "List failed jobs.")
+    int failedJobs(@Option(names = "--limit", defaultValue = "50", description = "Maximum rows.") int limit)
+            throws InterruptedException {
+        if (limit < 1 || limit > 1000) {
+            throw invalid("Limit must be between 1 and 1000.");
         }
+        return withQueue((queue, database) -> {
+            var out = command.commandLine().getOut();
+            out.println("ID TYPE ATTEMPTS FAILED-AT ERROR");
+            for (var job : queue.failedJobs(limit)) {
+                out.printf("%s %s %d %s %s%n", job.id(), job.type(), job.attempts(), job.failedAt(), job.error());
+            }
+            return CommandLine.ExitCode.OK;
+        });
+    }
+
+    @Command(name = "queue:inspect", description = "Show a failed job, including its payload.")
+    int inspectJob(@Parameters(paramLabel = "JOB-ID") UUID id) throws InterruptedException {
+        return withQueue((queue, database) -> {
+            var found = queue.failedJob(id);
+            if (found.isEmpty()) {
+                return missingJob(id);
+            }
+            var job = found.orElseThrow();
+            command.commandLine().getOut().printf(
+                    "ID: %s%nType: %s%nAttempts: %d%nFailed at: %s%nError: %s%nPayload: %s%n",
+                    job.id(), job.type(), job.attempts(), job.failedAt(), job.error(), job.payload());
+            return CommandLine.ExitCode.OK;
+        });
+    }
+
+    @Command(name = "queue:retry", description = "Requeue a failed job with a fresh attempt budget.")
+    int retryJob(@Parameters(paramLabel = "JOB-ID") UUID id) throws InterruptedException {
+        return withQueue((queue, database) -> {
+            if (!queue.retry(id)) {
+                return missingJob(id);
+            }
+            command.commandLine().getOut().println("Requeued " + id);
+            return CommandLine.ExitCode.OK;
+        });
     }
 
     @Command(name = "db:seed", description = "Seed demo tasks for an existing account.")
@@ -198,6 +258,87 @@ public final class Main implements Callable<Integer> {
             @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
             String name) throws IOException {
         generate(SourceGenerator.Kind.TEST, name);
+    }
+
+    @FunctionalInterface
+    private interface QueueAction {
+        int run(QueueBackend queue, Database database) throws InterruptedException;
+    }
+
+    private int withQueue(QueueAction action) throws InterruptedException {
+        String backend = environment.getOrDefault("QUEUE_BACKEND", "postgres", Function.identity());
+        return switch (backend) {
+            case "postgres" -> {
+                try (var database = queueDatabase()) {
+                    yield action.run(new PostgresQueue(database.sql()), database);
+                }
+            }
+            case "redis" -> {
+                var namespace = environment.getOrDefault("QUEUE_REDIS_NAMESPACE", "default", Function.identity());
+                try (var queue = RedisQueue.from(environment, namespace)) {
+                    yield action.run(queue, null);
+                }
+            }
+            case "sqs" -> {
+                var url = environment.required("SQS_QUEUE_URL", Function.identity());
+                var endpoint = environment.getOrDefault("SQS_ENDPOINT", "", Function.identity());
+                var builder = SqsClient.builder().overrideConfiguration(
+                        config -> config.apiCallTimeout(Duration.ofSeconds(15)));
+                if (!endpoint.isBlank()) {
+                    builder.endpointOverride(URI.create(endpoint));
+                }
+                try (var client = builder.build(); var database = queueDatabase()) {
+                    yield action.run(new SqsQueue(client, url, database.sql()), database);
+                }
+            }
+            default -> throw invalid("QUEUE_BACKEND must be postgres, redis or sqs.");
+        };
+    }
+
+    private Database queueDatabase() {
+        return new Database(Settings.database(environment), 1, SQLDialect.POSTGRES);
+    }
+
+    private int missingJob(UUID id) {
+        command.commandLine().getErr().println("No failed job found for " + id);
+        return CommandLine.ExitCode.SOFTWARE;
+    }
+
+    private static void workQueue(QueueBackend queue, Database database, boolean once, int leaseSeconds, int pollMillis)
+            throws InterruptedException {
+        var tasks = new Tasks(database);
+        var worker = new QueueWorker(queue,
+                Map.of("task.complete", job -> tasks.completeFromQueue(UUID.fromString(job.payload()))),
+                Duration.ofSeconds(leaseSeconds));
+        runWorker(worker, once, Duration.ofMillis(pollMillis));
+    }
+
+    private static void runWorker(QueueWorker worker, boolean once, Duration pollInterval) throws InterruptedException {
+        var finished = new CountDownLatch(1);
+        var shutdown = Thread.ofPlatform().name("queue-shutdown").unstarted(() -> {
+            worker.stop();
+            try {
+                finished.await();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        var runtime = Runtime.getRuntime();
+        runtime.addShutdownHook(shutdown);
+        try {
+            if (once) {
+                worker.workOne();
+            } else {
+                worker.run(pollInterval);
+            }
+        } finally {
+            finished.countDown();
+            try {
+                runtime.removeShutdownHook(shutdown);
+            } catch (IllegalStateException ignored) {
+                // The JVM is already running its shutdown hooks.
+            }
+        }
     }
 
     private void generate(SourceGenerator.Kind kind, String name) throws IOException {

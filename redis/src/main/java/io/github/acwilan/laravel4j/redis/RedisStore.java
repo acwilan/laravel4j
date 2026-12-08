@@ -46,7 +46,7 @@ public final class RedisStore implements AutoCloseable {
         client.close();
     }
 
-    private static URI parseUri(String value) {
+    static URI parseUri(String value) {
         URI uri = URI.create(value);
         if (("redis".equals(uri.getScheme()) || "rediss".equals(uri.getScheme()))
                 && uri.getHost() != null && uri.getPort() != 0 && uri.getPort() <= 65_535

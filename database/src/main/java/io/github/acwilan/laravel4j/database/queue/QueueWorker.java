@@ -5,11 +5,17 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class QueueWorker {
-    private final PostgresQueue queue;
+    private final QueueBackend queue;
+    private final Object idle = new Object();
+    private volatile boolean stopping;
     private final Map<String, Handler> handlers;
     private final long leaseMillis;
 
     public QueueWorker(PostgresQueue queue, Map<String, Handler> handlers, Duration lease) {
+        this((QueueBackend) queue, handlers, lease);
+    }
+
+    public QueueWorker(QueueBackend queue, Map<String, Handler> handlers, Duration lease) {
         this.queue = Objects.requireNonNull(queue);
         this.handlers = Map.copyOf(handlers);
         leaseMillis = lease.toMillis();
@@ -28,15 +34,18 @@ public final class QueueWorker {
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
-        boolean archived = queue.archiveExpired();
-        var claimed = queue.claim(leaseMillis);
-        if (claimed.isEmpty()) {
-            return archived;
+        if (stopping) {
+            return false;
         }
-        var job = claimed.get();
+        var poll = queue.poll(leaseMillis);
+        if (poll.reservation().isEmpty()) {
+            return poll.archived();
+        }
+        var reservation = poll.reservation().orElseThrow();
+        var job = reservation.job();
         var handler = handlers.get(job.type());
         if (handler == null) {
-            queue.fail(job, "No registered handler");
+            reservation.fail("No registered handler");
             return true;
         }
         try {
@@ -44,13 +53,13 @@ public final class QueueWorker {
         } catch (InterruptedException exception) {
             throw exception;
         } catch (Exception exception) {
-            queue.fail(job, exception.getClass().getName());
+            reservation.fail(exception.getClass().getName());
             return true;
         }
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
-        queue.complete(job);
+        reservation.complete();
         return true;
     }
 
@@ -58,10 +67,22 @@ public final class QueueWorker {
         if (idlePoll.isNegative() || idlePoll.isZero()) {
             throw new IllegalArgumentException("Idle poll interval must be positive.");
         }
-        while (true) {
+        while (!stopping) {
             if (!workOne()) {
-                Thread.sleep(idlePoll);
+                synchronized (idle) {
+                    if (!stopping) {
+                        idle.wait(idlePoll.toMillis(), idlePoll.toNanosPart() % 1_000_000);
+                    }
+                }
             }
+        }
+    }
+
+    /** Wakes an idle worker and lets any in-progress poll and handler finish. */
+    public void stop() {
+        synchronized (idle) {
+            stopping = true;
+            idle.notifyAll();
         }
     }
 }
