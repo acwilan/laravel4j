@@ -67,8 +67,13 @@ final class TasksIT {
             long owner = seedTasks(email, 2);
             var legacyId = new UUID(0, 1);
             var trackedId = new UUID(0, 2);
-            db.sql().execute("insert into task_creations values (?, ?)", trackedId,
-                    OffsetDateTime.parse("2025-06-01T14:30:00+02:00"));
+            try (var connection = database.connect();
+                 var insert = connection.prepareStatement(
+                         "INSERT INTO task_creations (task_id, created_at) VALUES (?, ?)")) {
+                insert.setObject(1, trackedId);
+                insert.setObject(2, OffsetDateTime.parse("2025-06-01T14:30:00+02:00"));
+                insert.executeUpdate();
+            }
             List<Query> queries = new ArrayList<>();
             db.sql().configuration().setAppending(new CallbackExecuteListener().onExecuteStart(
                     context -> queries.add(context.query())));
@@ -389,7 +394,8 @@ final class TasksIT {
             Future<HttpResponse<String>> created;
             try (var lock = database.connect(); var statement = lock.createStatement()) {
                 lock.setAutoCommit(false);
-                statement.execute("LOCK TABLE task_creations IN ACCESS EXCLUSIVE MODE");
+                // SHARE blocks the insert while allowing the page query to read task_creations.
+                statement.execute("LOCK TABLE task_creations IN SHARE MODE");
                 created = executor.submit(() -> writer.mutate("POST", "/tasks",
                         Map.of("title", "Isolated task", "completed", false), true));
                 awaitCreationWrite();
