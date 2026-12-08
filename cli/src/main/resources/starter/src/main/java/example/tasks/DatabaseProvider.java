@@ -1,35 +1,29 @@
 package example.tasks;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import io.github.acwilan.laravel4j.core.AccountLinks;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.SessionAuth;
+import io.github.acwilan.laravel4j.database.Database;
+import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
 
 final class DatabaseProvider implements ServiceProvider {
-    private final Settings.Database settings;
+    private final DatabaseSettings settings;
     private final int poolSize;
-    private HikariDataSource database;
+    private Database database;
     private Tasks tasks;
     private SessionAuth auth;
 
-    DatabaseProvider(Settings.Database settings, int poolSize) {
+    DatabaseProvider(DatabaseSettings settings, int poolSize) {
         this.settings = settings;
         this.poolSize = poolSize;
     }
 
     @Override
     public void register() {
-        var config = new HikariConfig();
-        config.setJdbcUrl(settings.jdbcUrl());
-        config.setUsername(settings.user());
-        config.setPassword(settings.password());
-        config.setMaximumPoolSize(poolSize);
-        database = new HikariDataSource(config);
-        auth = new SessionAuth(database);
-        tasks = new Tasks(DSL.using(database, SQLDialect.POSTGRES));
+        database = new Database(settings, poolSize, SQLDialect.POSTGRES);
+        auth = new SessionAuth(database.dataSource());
+        tasks = new Tasks(database);
     }
 
     @Override
@@ -40,7 +34,7 @@ final class DatabaseProvider implements ServiceProvider {
     }
 
     AccountLinks links() {
-        return new AccountLinks(database);
+        return new AccountLinks(database.dataSource());
     }
 
     Tasks tasks() {

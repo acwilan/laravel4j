@@ -68,7 +68,8 @@ on their next visit to `/tasks`.
 
 - `Settings` reads environment values into typed settings. `Main` lists the
   providers in startup order.
-- `DatabaseProvider` creates the connection pool and Tasks repository.
+- `DatabaseProvider` opens the framework database pool. `Tasks.create` uses a
+  transaction to store a task and its creation timestamp together.
   `WebProvider` mounts the assets and wires account routes, task routes, and `TaskPolicy`.
 - `TaskRoutes` maps server-owned URLs to page and form handlers.
 - `TaskInput` declares form rules and `Tasks` contains typed jOOQ queries.

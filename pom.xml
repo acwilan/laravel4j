@@ -34,6 +34,7 @@
     <modules>
         <module>core</module>
         <module>inertia</module>
+        <module>database</module>
         <module>cli</module>
     </modules>
 

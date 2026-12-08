@@ -1,5 +1,6 @@
 package example.tasks;
 
+import io.github.acwilan.laravel4j.database.Database;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -12,6 +13,8 @@ import java.util.UUID;
 
 final class Tasks {
     private static final Table<Record> TABLE = DSL.table(DSL.name("tasks"));
+    private static final Table<Record> CREATIONS = DSL.table(DSL.name("task_creations"));
+    private static final Field<UUID> TASK_ID = DSL.field(DSL.name("task_id"), UUID.class);
     private static final Field<UUID> ID = DSL.field(DSL.name("id"), UUID.class);
     private static final Field<String> TITLE = DSL.field(DSL.name("title"), String.class);
     private static final Field<Boolean> COMPLETED = DSL.field(DSL.name("completed"), Boolean.class);
@@ -20,10 +23,12 @@ final class Tasks {
 
     record OwnedTask(Task task, Long ownerId) {}
 
+    private final Database database;
     private final DSLContext sql;
 
-    Tasks(DSLContext sql) {
-        this.sql = sql;
+    Tasks(Database database) {
+        this.database = database;
+        this.sql = database.sql();
     }
 
     List<Task> forOwner(long ownerId) {
@@ -37,9 +42,13 @@ final class Tasks {
     }
 
     void create(long ownerId, TaskInput input) {
-        sql.insertInto(TABLE, ID, TITLE, COMPLETED, OWNER_ID)
-                .values(UUID.randomUUID(), input.title(), input.completed(), ownerId)
-                .execute();
+        UUID id = UUID.randomUUID();
+        database.transaction(transaction -> {
+            transaction.insertInto(TABLE, ID, TITLE, COMPLETED, OWNER_ID)
+                    .values(id, input.title(), input.completed(), ownerId)
+                    .execute();
+            transaction.insertInto(CREATIONS, TASK_ID).values(id).execute();
+        });
     }
 
     boolean update(UUID id, long ownerId, TaskInput input) {

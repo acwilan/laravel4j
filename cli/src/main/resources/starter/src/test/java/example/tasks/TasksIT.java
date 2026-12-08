@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -40,7 +42,7 @@ final class TasksIT {
 
     @BeforeEach
     void prepareSchema() throws Exception {
-        database = new PostgresFixture(Settings.Database.from(Environment.system()));
+        database = new PostgresFixture(Settings.database(Environment.system()));
         migrate(database.settings().jdbcUrl(), logs.resolve("migrate-initial.log"));
     }
 
@@ -60,7 +62,7 @@ final class TasksIT {
         migrate(database.settings().jdbcUrl(), log);
 
         // Then
-        assertThat(appliedMigrations()).isEqualTo(3);
+        assertThat(appliedMigrations()).isEqualTo(4);
     }
 
     @Test
@@ -68,7 +70,7 @@ final class TasksIT {
         // Given a V1 schema with an existing completed task
         UUID id = UUID.randomUUID();
         String path = "/tasks/" + id;
-        try (var fixture = new PostgresFixture(Settings.Database.from(Environment.system()));
+        try (var fixture = new PostgresFixture(Settings.database(Environment.system()));
              var legacy = fixture.connect()) {
             var settings = fixture.settings();
             String url = settings.jdbcUrl();
@@ -250,7 +252,7 @@ final class TasksIT {
     @Test
     void authenticatesTheSameAccountIndependentlyInTwoFixtures() throws Exception {
         // Given an authenticated browser with a task in the first fixture
-        var settings = Settings.Database.from(Environment.system());
+        var settings = Settings.database(Environment.system());
         try (var first = start("first-fixture"); var secondFixture = new PostgresFixture(settings)) {
             String email = first.register();
             assertRedirect(first.client.submit("POST", "/tasks", Map.of("title", "First fixture task", "completed", false)), 303, "/tasks");
@@ -265,6 +267,56 @@ final class TasksIT {
                 assertThat(page(secondList.body()).at("/props/tasks").isEmpty()).isTrue();
                 assertThat(findTask(first.visit("/tasks"), "First fixture task")).isNotNull();
             }
+        }
+    }
+
+    @Test
+    void rollsBackTaskWhenRecordingItsCreationFails() throws Exception {
+        // Given a database that refuses creation records
+        try (var connection = database.connect(); var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE task_creations ADD CHECK (false)");
+        }
+        try (var app = start("rollback")) {
+            app.register();
+
+            // When the authenticated request creates a task
+            var result = app.mutate("POST", "/tasks", Map.of("title", "Rolled back", "completed", false), true);
+
+            // Then neither write is visible
+            assertThat(result.statusCode()).isEqualTo(500);
+            assertThat(page(app.visit("/tasks").body()).at("/props/tasks").isEmpty()).isTrue();
+            assertThat(recordedCreations()).isZero();
+        }
+    }
+
+    @Test
+    void concurrentRequestCannotSeeATaskBeforeItsCreationCommits() throws Exception {
+        // Given two authenticated clients for the same account
+        try (var writer = start("isolation"); var reader = new RunningApp(null, writer.address);
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            String email = writer.register();
+            reader.authenticate("/sign-in", email);
+
+            // When the second request reads while the first is blocked on its second write
+            HttpResponse<String> beforeCommit;
+            Future<HttpResponse<String>> created;
+            try (var lock = database.connect(); var statement = lock.createStatement()) {
+                lock.setAutoCommit(false);
+                statement.execute("LOCK TABLE task_creations IN ACCESS EXCLUSIVE MODE");
+                created = executor.submit(() -> writer.mutate("POST", "/tasks",
+                        Map.of("title", "Isolated task", "completed", false), true));
+                awaitCreationWrite();
+                beforeCommit = reader.visit("/tasks");
+                lock.rollback();
+            }
+            var response = created.get(15, TimeUnit.SECONDS);
+
+            // Then the overlapping request saw no task, and both writes committed
+            assertThat(beforeCommit.statusCode()).isEqualTo(200);
+            assertThat(page(beforeCommit.body()).at("/props/tasks").isEmpty()).isTrue();
+            assertRedirect(response, 303, "/tasks");
+            assertThat(findTask(reader.visit("/tasks"), "Isolated task")).isNotNull();
+            assertThat(recordedCreations()).isEqualTo(1);
         }
     }
 
@@ -397,10 +449,37 @@ final class TasksIT {
         return fail("Task missing from page: %s", title);
     }
 
+    private void awaitCreationWrite() throws Exception {
+        try (var connection = database.connect(); var statement = connection.createStatement()) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            do {
+                try (var result = statement.executeQuery("""
+                        SELECT 1 FROM pg_locks
+                        WHERE relation = 'task_creations'::regclass
+                          AND mode = 'RowExclusiveLock' AND NOT granted
+                        """)) {
+                    if (result.next()) {
+                        return;
+                    }
+                }
+                Thread.sleep(20);
+            } while (System.nanoTime() < deadline);
+        }
+        fail("Task creation did not reach its second write");
+    }
+
+    private int recordedCreations() throws Exception {
+        try (var connection = database.connect(); var statement = connection.createStatement();
+             var result = statement.executeQuery("SELECT count(*) FROM task_creations")) {
+            assertThat(result.next()).isTrue();
+            return result.getInt(1);
+        }
+    }
+
     private int appliedMigrations() throws Exception {
         try (var connection = database.connect();
              var statement = connection.createStatement();
-             var result = statement.executeQuery("select count(*) from flyway_schema_history where version in ('1', '2', '3') and success")) {
+             var result = statement.executeQuery("select count(*) from flyway_schema_history where success")) {
             assertThat(result.next()).isTrue();
             return result.getInt(1);
         }
@@ -419,6 +498,8 @@ final class TasksIT {
         commandLine.addAll(List.of(args));
         var command = new ProcessBuilder(commandLine).redirectErrorStream(true).redirectOutput(log.toFile());
         command.environment().put("DB_URL", url);
+        // Migration and assignment use direct connections.
+        command.environment().put("DB_POOL_SIZE", "unused-by-cli");
         Process process = command.start();
         try {
             assertThat(process.waitFor(45, TimeUnit.SECONDS)).withFailMessage(() -> read(log)).isTrue();
