@@ -116,8 +116,20 @@ project. The generator tests cover scaffold placement, invalid names, and
 preservation of an edited file on repeat generation. The feature suite
 also checks the sample extension route through the packaged app. `QueueIT`
 runs against PostgreSQL and checks worker process restart, lease recovery,
-concurrent claims, backoff, and failed jobs. Run it on its own with
-`./mvnw verify -Pfeature-tests -Dit.test=QueueIT` in the generated project.
+concurrent claims, backoff, failed-job commands, and graceful process shutdown.
+Run all queue contract cases against PostgreSQL, Redis, and an ElasticMQ SQS
+emulator from the generated project:
+
+```sh
+docker compose --profile queues up -d --wait
+QUEUE_BACKEND_TESTS=true ./mvnw verify -Pfeature-tests -Dit.test=QueueIT,QueueBackendIT
+docker compose --profile queues down
+```
+
+The contract suite creates a unique Redis namespace and SQS queue per case.
+It uses PostgreSQL schemas for both PostgreSQL jobs and the SQS failure
+journal. The Redis and SQS cases run when `QUEUE_BACKEND_TESTS=true`.
+Verify enables them for the starter generated from the current checkout.
 
 Java feature tests create and drop a PostgreSQL schema per test. Use a test
 role with permission to create schemas. Playwright uses the app’s configured

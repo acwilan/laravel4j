@@ -58,6 +58,10 @@ jobs:
       - name: Start PostgreSQL
         working-directory: demo
         run: docker compose up -d --wait
+      - name: Start Redis and the SQS emulator
+        if: inputs.published-version == ''
+        working-directory: demo
+        run: docker compose --profile queues up -d --wait
       - name: Verify shared PostgreSQL sessions
         if: inputs.published-version == ''
         env:
@@ -67,6 +71,8 @@ jobs:
         run: ./mvnw -B -ntp -pl inertia -am test -Dtest=PostgresSessionTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Build starter and run HTTP feature tests
         working-directory: demo
+        env:
+          QUEUE_BACKEND_TESTS: ${{ inputs.published-version == '' }}
         run: ./mvnw -B -ntp verify -Pfeature-tests
       - name: Run browser smoke test
         working-directory: demo
@@ -82,7 +88,7 @@ jobs:
           path: laravel4j-cli-${{ inputs.published-version }}.jar
           if-no-files-found: error
           overwrite: true
-      - name: Stop PostgreSQL
+      - name: Stop starter services
         if: always() && hashFiles('demo/compose.yaml') != ''
         working-directory: demo
-        run: docker compose down
+        run: docker compose --profile queues down

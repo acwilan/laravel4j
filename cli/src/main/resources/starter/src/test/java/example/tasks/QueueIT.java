@@ -8,6 +8,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
@@ -71,7 +73,7 @@ class QueueIT {
                 statement.setObject(1, taskId);
                 statement.executeQuery().close();
             }
-            var process = startWorker("interrupted", "--lease-seconds", "3");
+            var process = startApp("interrupted", "queue:work", "--once", "--lease-seconds", "3");
             try {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
                 while (attempts(jobId) == 0 && process.isAlive() && System.nanoTime() < deadline) {
@@ -89,7 +91,7 @@ class QueueIT {
             Thread.sleep(25);
         }
         assertThat(leaseExpired(jobId)).isTrue();
-        var restarted = startWorker("restarted");
+        var restarted = startApp("restarted", "queue:work", "--once");
         try {
             assertThat(restarted.waitFor(30, TimeUnit.SECONDS)).isTrue();
             assertThat(restarted.exitValue()).withFailMessage(() -> readLog("restarted")).isZero();
@@ -205,6 +207,97 @@ class QueueIT {
                 .isEqualTo("Final attempt lease expired");
     }
 
+    @Test
+    void packagedCommandsListInspectAndRetryFailedJobs() throws Exception {
+        // Given
+        var id = queue.dispatch("unknown", "private payload", 1, Duration.ZERO);
+        assertThat(worker(job -> {}).workOne()).isTrue();
+
+        // When
+        var status = runApp("status", "queue:status");
+        var list = runApp("list", "queue:failed");
+        var inspect = runApp("inspect", "queue:inspect", id.toString());
+        var retry = runApp("retry", "queue:retry", id.toString());
+
+        // Then
+        assertThat(status).contains("Failed: 1");
+        assertThat(list).contains(id.toString(), "unknown", "No registered handler").doesNotContain("private payload");
+        assertThat(inspect).contains("Payload: private payload");
+        assertThat(retry).contains("Requeued " + id);
+        assertThat(queue.failedJob(id)).isEmpty();
+        assertThat(queue.status().ready()).isEqualTo(1);
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void packagedWorkerFinishesItsCurrentJobAfterTerminationSignal() throws Exception {
+        // Given
+        var task = UUID.randomUUID();
+        database.sql().execute("INSERT INTO tasks (id, title, completed) VALUES (?, 'Queued task', false)", task);
+        var id = queue.dispatch("task.complete", task.toString(), 2, BACKOFF);
+
+        // When
+        UUID next;
+        try (var lock = fixture.connect()) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement("SELECT id FROM tasks WHERE id = ? FOR UPDATE")) {
+                statement.setObject(1, task);
+                statement.executeQuery().close();
+            }
+            var process = startApp("shutdown", "queue:work", "--poll-ms", "25");
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+                while (attempts(id) == 0 && process.isAlive() && System.nanoTime() < deadline) {
+                    Thread.sleep(25);
+                }
+                assertThat(attempts(id)).isEqualTo(1);
+                next = queue.dispatch("task.complete", task.toString(), 2, BACKOFF);
+                assertThat(process.toHandle().destroy()).isTrue();
+                assertThat(process.waitFor(300, TimeUnit.MILLISECONDS)).isFalse();
+                lock.rollback();
+                assertThat(process.waitFor(15, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                process.destroyForcibly();
+            }
+        }
+
+        // Then
+        assertThat(database.sql().fetchOne("SELECT completed FROM tasks WHERE id = ?", task)
+                .get("completed", Boolean.class)).isTrue();
+        assertThat(database.sql().fetchOne("SELECT id FROM laravel4j_jobs WHERE id = ?", id)).isNull();
+        assertThat(attempts(next)).isZero();
+    }
+
+    @Test
+    void retriesFailuresRecordedBeforeQueueOperationsWereAdded() throws Exception {
+        try (var old = new PostgresFixture(Settings.database(Environment.system()))) {
+            // Given
+            var settings = old.settings();
+            var flyway = Flyway.configure().dataSource(settings.jdbcUrl(), settings.user(), settings.password());
+            flyway.target("5").load().migrate();
+            try (var database = new Database(settings, 1)) {
+                var id = UUID.randomUUID();
+                database.sql().execute("""
+                        INSERT INTO laravel4j_failed_jobs (id, job_type, payload, attempts, error)
+                        VALUES (?, 'legacy', 'old payload', 3, 'legacy failure')
+                        """, id);
+                flyway.target("latest").load().migrate();
+                var upgraded = new PostgresQueue(database.sql());
+
+                // When
+                boolean retried = upgraded.retry(id);
+
+                // Then
+                assertThat(retried).isTrue();
+                var active = database.sql().fetchSingle("SELECT * FROM laravel4j_jobs WHERE id = ?", id);
+                assertThat(active.get("attempts", Integer.class)).isZero();
+                assertThat(active.get("max_attempts", Integer.class)).isEqualTo(3);
+                assertThat(active.get("backoff_ms", Long.class)).isZero();
+                assertThat(active.get("payload", String.class)).isEqualTo("old payload");
+            }
+        }
+    }
+
     private QueueWorker worker(QueueWorker.Handler handler) {
         return new QueueWorker(queue, Map.of("test", handler), LEASE);
     }
@@ -224,12 +317,24 @@ class QueueIT {
                 """, id).get("expired", Boolean.class);
     }
 
-    private Process startWorker(String label, String... options) throws Exception {
+    private String runApp(String label, String... args) throws Exception {
+        var process = startApp(label, args);
+        try {
+            assertThat(process.waitFor(15, TimeUnit.SECONDS)).isTrue();
+            assertThat(process.exitValue()).withFailMessage(() -> readLog(label)).isZero();
+            return readLog(label);
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    private Process startApp(String label, String... options) throws Exception {
         var settings = fixture.settings();
         var args = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-jar", System.getProperty("app.jar"), "queue:work", "--once"));
+                "-jar", System.getProperty("app.jar")));
         args.addAll(List.of(options));
         var command = new ProcessBuilder(args);
+        command.environment().put("QUEUE_BACKEND", "postgres");
         command.environment().put("DB_URL", settings.jdbcUrl());
         command.environment().put("DB_USER", settings.user());
         command.environment().put("DB_PASSWORD", settings.password());
