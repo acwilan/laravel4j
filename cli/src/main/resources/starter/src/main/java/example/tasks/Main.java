@@ -17,13 +17,21 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         switch (args.length == 0 ? "serve" : args[0]) {
-            case "migrate" -> {
+            case "migrate", "migrate:status", "migrate:validate" -> {
                 if (args.length != 1) {
                     throw usage();
                 }
                 var database = Settings.database(Environment.system());
-                Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password())
-                        .load().migrate();
+                var flyway = Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password());
+                switch (args[0]) {
+                    case "migrate" -> flyway.load().migrate();
+                    case "migrate:status" -> printMigrationStatus(flyway.load());
+                    case "migrate:validate" -> {
+                        if (!validateMigrations(flyway.createSchemas(false).ignoreMigrationPatterns("*:pending").load())) {
+                            System.exit(1);
+                        }
+                    }
+                }
             }
             case "assign-task" -> {
                 if (args.length != 3) {
@@ -43,6 +51,27 @@ public final class Main {
             }
             default -> throw usage();
         }
+    }
+
+    private static void printMigrationStatus(Flyway flyway) {
+        System.out.printf("%-10s %-22s %s%n", "Version", "State", "Description");
+        for (var migration : flyway.info().all()) {
+            String version = migration.getVersion() == null ? "-" : migration.getVersion().toString();
+            System.out.printf("%-10s %-22s %s%n", version, migration.getState().getDisplayName(), migration.getDescription());
+        }
+    }
+
+    private static boolean validateMigrations(Flyway flyway) {
+        var result = flyway.validateWithResult();
+        if (result.validationSuccessful) {
+            System.out.println("Migration validation passed.");
+        } else {
+            System.err.println(result.errorDetails.errorMessage);
+            if (!result.invalidMigrations.isEmpty()) {
+                System.err.println(result.getAllErrorMessages());
+            }
+        }
+        return result.validationSuccessful;
     }
 
     private static void assignTask(DatabaseSettings database, UUID id, String email) throws SQLException {
@@ -91,6 +120,7 @@ public final class Main {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Usage: java -jar <app>.jar [serve | migrate | assign-task <task-id> <account-email>]");
+        return new IllegalArgumentException("Usage: java -jar <app>.jar "
+                + "[serve | migrate | migrate:status | migrate:validate | assign-task <task-id> <account-email>]");
     }
 }
