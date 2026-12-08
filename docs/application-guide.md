@@ -256,6 +256,58 @@ The command and provider conventions draw on Laravel's
 [service providers](https://laravel.com/php/docs/13.x/providers), and
 [contracts](https://laravel.com/php/docs/13.x/contracts) documentation.
 
+## Dispatch application events
+
+Create one `EventBus` during application setup and inject it into services
+that publish events. Register listeners explicitly during setup or provider
+boot. Use a record or another Java type for each event.
+
+```java
+record ReportCreated(long reportId) {}
+
+var events = new EventBus();
+events.listen(ReportCreated.class, event -> audit.recordReport(event.reportId()));
+
+// In a handler or service with the bus injected
+events.dispatch(new ReportCreated(reportId));
+```
+
+Dispatch calls listeners for the event's exact runtime class in registration
+order on the caller's thread. Each dispatch uses a snapshot of that class's
+listeners. The first listener failure propagates to the caller and ends that
+dispatch. Listeners shared by concurrent requests or jobs must be thread-safe.
+
+## Carry context from a request into a job
+
+Each HTTP request starts with an empty `ExecutionContext`. Bind metadata around
+the downstream handler in middleware. The handler, services, and synchronous
+event listeners can read it with `ExecutionContext.current()`.
+
+```java
+Middleware trace = (request, next) ->
+        ExecutionContext.current().with("traceId", UUID.randomUUID().toString())
+                .call(() -> next.handle(request));
+```
+
+Contexts contain immutable string metadata. `with` creates a new snapshot,
+and `call` restores the previous context when the operation returns or throws.
+Capture the current snapshot when submitting work to an executor. Wrap each job
+to bind its own snapshot on the worker thread.
+
+```java
+var snapshot = ExecutionContext.current();
+executor.execute(snapshot.wrap(() -> reports.generate(reportId)));
+```
+
+The worker's previous context is restored after the job returns or throws.
+For a job that starts independently, use `ExecutionContext.empty()` as the
+starting snapshot.
+
+These APIs draw on Laravel's explicit listener registration and its context
+transfer between requests and jobs.
+[Laravel Events](https://laravel.com/php/docs/13.x/events#manually-registering-events)
+[Laravel Context](https://laravel.com/php/docs/13.x/context#how-it-works)
+
 ## Add a JSON route
 
 Declare a DTO in `TaskRoutes` with the fields you want clients to receive.

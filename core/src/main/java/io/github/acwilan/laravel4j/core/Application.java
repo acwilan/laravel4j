@@ -158,7 +158,8 @@ public final class Application implements AutoCloseable {
         protected void service(HttpServletRequest request, HttpServletResponse servletResponse) throws IOException {
             Response response;
             try {
-                response = Objects.requireNonNull(dispatcher.handle(request), "Handler returned null");
+                response = ExecutionContext.empty().call(
+                        () -> Objects.requireNonNull(dispatcher.handle(request), "Handler returned null"));
             } catch (Validation.Failed exception) {
                 response = exception.response();
             } catch (HttpException exception) {
