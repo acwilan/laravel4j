@@ -235,6 +235,27 @@ registration that fails partway through. The application closes providers in
 reverse order when startup fails or when the application shuts down. For a
 standalone router, use `Application.start(host, port, router)`.
 
+### Load a package extension
+
+A library can expose a public class implementing
+`io.github.acwilan.laravel4j.core.ServiceProvider`. Declare a dependency on
+`laravel4j-core` in the library and on the library in the consuming app's
+POM. Construct the provider with its configuration and dependencies, then
+add the instance to the provider list in the app entry point. Use public
+framework types such as `Router` at this boundary and constructor arguments
+for application-owned dependencies.
+
+The starter includes [GreetingProvider](../cli/src/main/resources/starter/src/main/java/example/tasks/extension/GreetingProvider.java)
+in a separate package and registers it explicitly in `Main`. It mounts
+`GET /extensions/greeting` during `boot`. Run the app and request the endpoint
+to see the extension in use.
+
+The command and provider conventions draw on Laravel's
+[Artisan](https://laravel.com/php/docs/13.x/artisan#stub-customization),
+[package development](https://laravel.com/php/docs/13.x/packages#service-providers),
+[service providers](https://laravel.com/php/docs/13.x/providers), and
+[contracts](https://laravel.com/php/docs/13.x/contracts) documentation.
+
 ## Add a JSON route
 
 Declare a DTO in `TaskRoutes` with the fields you want clients to receive.
@@ -433,6 +454,27 @@ The starter registers application commands as Picocli `@Command` methods in
 `@Parameters`. Put the description and value label on each declaration so they
 appear in help. Keep business logic in the application service called by the
 command.
+
+### Generate application source files
+
+Build the app and run the commands from the directory containing its POM.
+
+```sh
+java -jar target/demo.jar make:controller example.tasks.http.HealthController
+java -jar target/demo.jar make:middleware example.tasks.http.RequestTrace
+java -jar target/demo.jar make:provider example.tasks.extensions.ExampleProvider
+java -jar target/demo.jar make:test example.tasks.http.HealthControllerTest
+```
+
+A simple class name uses the `example.tasks` package. A qualified name chooses
+the package and its directory under `src/main/java` or `src/test/java`.
+Register the generated controller as a route handler, attach the middleware
+to a route group, and add a new provider to the list passed to
+`Application.start`. Fill in the generated JUnit test and remove its
+`@Disabled` annotation when it is ready to run.
+
+If the destination exists, the command reports an error and preserves the
+existing file.
 
 ## Change the schema and rebuild
 
