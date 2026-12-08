@@ -8,9 +8,13 @@ import java.util.function.Function;
 
 record Settings(String host, int port, DatabaseSettings database, int poolSize, Mail mail) {
     static Settings from(Environment environment) {
+        return from(environment, null, null);
+    }
+
+    static Settings from(Environment environment, String host, Integer port) {
         return new Settings(
-                environment.getOrDefault("HTTP_HOST", "127.0.0.1", Settings::nonBlank),
-                environment.getOrDefault("HTTP_PORT", "8080", value -> integer(value, 0, 65_535)),
+                host != null ? host : environment.getOrDefault("HTTP_HOST", "127.0.0.1", Settings::nonBlank),
+                port != null ? port : environment.getOrDefault("HTTP_PORT", "8080", value -> integer(value, 0, 65_535)),
                 database(environment),
                 DatabaseSettings.poolSize(environment, 10),
                 Mail.from(environment));

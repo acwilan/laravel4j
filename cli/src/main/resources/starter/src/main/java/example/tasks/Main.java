@@ -5,88 +5,202 @@ import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.jooq.SQLDialect;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.ParameterException;
+import picocli.CommandLine.ScopeType;
+import picocli.CommandLine.Spec;
 
+import java.io.Console;
+import java.io.PrintWriter;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
 
-public final class Main {
-    private Main() {
+@Command(name = "java -jar <app>.jar", description = "Run the Tasks application.")
+public final class Main implements Callable<Integer> {
+    private final Environment environment;
+    private final Prompts prompts;
+
+    @Option(names = {"-n", "--no-interaction"}, scope = ScopeType.INHERIT,
+            description = "Require all inputs on the command line.")
+    private boolean noInteraction;
+
+    @Option(names = {"-h", "--help"}, scope = ScopeType.INHERIT, usageHelp = true,
+            description = "Show usage for this command.")
+    private boolean help;
+
+    @Spec
+    private CommandSpec command;
+
+    private Main(Environment environment, Prompts prompts) {
+        this.environment = environment;
+        this.prompts = prompts;
     }
 
-    public static void main(String[] args) throws Exception {
-        switch (args.length == 0 ? "serve" : args[0]) {
-            case "migrate", "migrate:status", "migrate:validate" -> {
-                if (args.length != 1) {
-                    throw usage();
-                }
-                var database = Settings.database(Environment.system());
-                var flyway = Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password());
-                switch (args[0]) {
-                    case "migrate" -> flyway.load().migrate();
-                    case "migrate:status" -> printMigrationStatus(flyway.load());
-                    case "migrate:validate" -> {
-                        if (!validateMigrations(flyway.createSchemas(false).ignoreMigrationPatterns("*:pending").load())) {
-                            System.exit(1);
-                        }
-                    }
-                }
-            }
-            case "db:seed" -> {
-                if (args.length != 2 || args[1].isBlank()) {
-                    throw usage();
-                }
-                var settings = Settings.database(Environment.system());
-                try (var database = new Database(settings, 1, SQLDialect.POSTGRES)) {
-                    DemoSeeder.seed(database, args[1].strip().toLowerCase(Locale.ROOT));
-                }
-                System.out.println("Demo tasks seeded.");
-            }
-            case "assign-task" -> {
-                if (args.length != 3) {
-                    throw usage();
-                }
-                var id = UUID.fromString(args[1]);
-                if (!id.toString().equalsIgnoreCase(args[1]) || args[2].isBlank()) {
-                    throw usage();
-                }
-                assignTask(Settings.database(Environment.system()), id, args[2].strip().toLowerCase(Locale.ROOT));
-            }
-            case "serve" -> {
-                if (args.length > 1) {
-                    throw usage();
-                }
-                serve(Settings.from(Environment.system()));
-            }
-            default -> throw usage();
+    public static void main(String[] args) {
+        Console console = System.console();
+        PrintWriter out = new PrintWriter(System.out, true);
+        PrintWriter err = new PrintWriter(System.err, true);
+        Function<String, String> readLine = console != null && console.isTerminal()
+                ? question -> console.readLine("%s: ", question)
+                : null;
+        int status = run(args, Environment.system(), new Prompts(readLine, err), out, err);
+        if (status != 0) {
+            System.exit(status);
         }
     }
 
-    private static void printMigrationStatus(Flyway flyway) {
-        System.out.printf("%-10s %-22s %s%n", "Version", "State", "Description");
+    @Override
+    public Integer call() throws Exception {
+        return serveCommand(null, null);
+    }
+
+    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err) {
+        var commandLine = new CommandLine(new Main(environment, prompts))
+                .setExpandAtFiles(false)
+                .setOut(out)
+                .setErr(err)
+                .setExecutionExceptionHandler((exception, command, result) -> {
+                    command.getErr().println("Error: " + exception.getMessage());
+                    return CommandLine.ExitCode.SOFTWARE;
+                });
+        return commandLine.execute(args);
+    }
+
+    @Command(name = "help", description = "Show help for an application command.")
+    void help(
+            @Parameters(index = "0", arity = "0..1", paramLabel = "COMMAND",
+                    description = "Command to describe.") String name) {
+        var root = command.commandLine();
+        var target = name == null ? root : root.getSubcommands().get(name);
+        if (target == null) {
+            throw invalid("Unknown command: " + name);
+        }
+        target.usage(root.getOut());
+    }
+
+    @Command(name = "serve", description = "Start the HTTP server (default command).")
+    int serveCommand(
+            @Option(names = "--host", paramLabel = "HOST", description = "Bind address (overrides HTTP_HOST).")
+            String host,
+            @Option(names = "--port", paramLabel = "PORT", description = "Port from 0 to 65535 (overrides HTTP_PORT).")
+            Integer port) throws Exception {
+        if (host != null && host.isBlank()) {
+            throw invalid("Host must not be blank.");
+        }
+        if (port != null && (port < 0 || port > 65_535)) {
+            throw invalid("Port must be between 0 and 65535.");
+        }
+        serve(Settings.from(environment, host, port));
+        return CommandLine.ExitCode.OK;
+    }
+
+    @Command(name = "migrate", description = "Apply pending database migrations.")
+    void migrate() {
+        flyway().load().migrate();
+    }
+
+    @Command(name = "migrate:status", description = "List database migrations.")
+    void migrationStatus() {
+        printMigrationStatus(flyway().load());
+    }
+
+    @Command(name = "migrate:validate", description = "Validate applied migrations.")
+    int migrationValidation() {
+        return validateMigrations(flyway().createSchemas(false).ignoreMigrationPatterns("*:pending").load())
+                ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
+    }
+
+    @Command(name = "db:seed", description = "Seed demo tasks for an existing account.")
+    void seed(
+            @Parameters(index = "0", arity = "0..1", paramLabel = "ACCOUNT-EMAIL",
+                    description = "Email of the account that owns the demo tasks.") String email) {
+        String account = input(email, "ACCOUNT-EMAIL", "Account email", Main::accountEmail);
+        try (var database = new Database(Settings.database(environment), 1, SQLDialect.POSTGRES)) {
+            DemoSeeder.seed(database, account);
+        }
+        command.commandLine().getOut().println("Demo tasks seeded.");
+    }
+
+    @Command(name = "assign-task", description = "Assign an unowned task to an account.")
+    void assign(
+            @Parameters(index = "0", arity = "0..1", paramLabel = "TASK-ID", description = "UUID of the task.") String id,
+            @Parameters(index = "1", arity = "0..1", paramLabel = "ACCOUNT-EMAIL", description = "Email of the owner.")
+            String email) throws SQLException {
+        UUID task = input(id, "TASK-ID", "Task ID", Main::taskId);
+        String account = input(email, "ACCOUNT-EMAIL", "Account email", Main::accountEmail);
+        assignTask(Settings.database(environment), task, account);
+    }
+
+    private <T> T input(String value, String label, String question, Function<String, T> parser) {
+        try {
+            return prompts.required(value, label, question, !noInteraction, parser);
+        } catch (IllegalArgumentException exception) {
+            throw invalid(exception.getMessage());
+        }
+    }
+
+    private ParameterException invalid(String message) {
+        var subcommand = command.commandLine().getParseResult().subcommand();
+        return new ParameterException(subcommand.commandSpec().commandLine(), message);
+    }
+
+    private FluentConfiguration flyway() {
+        var database = Settings.database(environment);
+        return Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password());
+    }
+
+    private static String accountEmail(String value) {
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Account email must not be blank.");
+        }
+        return value.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static UUID taskId(String value) {
+        try {
+            UUID id = UUID.fromString(value);
+            if (id.toString().equalsIgnoreCase(value)) {
+                return id;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Report the same error for malformed and noncanonical UUIDs.
+        }
+        throw new IllegalArgumentException("Task ID must be a UUID.");
+    }
+
+    private void printMigrationStatus(Flyway flyway) {
+        command.commandLine().getOut().printf("%-10s %-22s %s%n", "Version", "State", "Description");
         for (var migration : flyway.info().all()) {
             String version = migration.getVersion() == null ? "-" : migration.getVersion().toString();
-            System.out.printf("%-10s %-22s %s%n", version, migration.getState().getDisplayName(), migration.getDescription());
+            command.commandLine().getOut().printf("%-10s %-22s %s%n", version, migration.getState().getDisplayName(), migration.getDescription());
         }
     }
 
-    private static boolean validateMigrations(Flyway flyway) {
+    private boolean validateMigrations(Flyway flyway) {
         var result = flyway.validateWithResult();
         if (result.validationSuccessful) {
-            System.out.println("Migration validation passed.");
+            command.commandLine().getOut().println("Migration validation passed.");
         } else {
-            System.err.println(result.errorDetails.errorMessage);
+            command.commandLine().getErr().println(result.errorDetails.errorMessage);
             if (!result.invalidMigrations.isEmpty()) {
-                System.err.println(result.getAllErrorMessages());
+                command.commandLine().getErr().println(result.getAllErrorMessages());
             }
         }
         return result.validationSuccessful;
     }
 
-    private static void assignTask(DatabaseSettings database, UUID id, String email) throws SQLException {
+    private void assignTask(DatabaseSettings database, UUID id, String email) throws SQLException {
         try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
              var update = connection.prepareStatement("""
                      UPDATE tasks SET owner_id = account.id
@@ -99,16 +213,16 @@ public final class Main {
                 throw new IllegalStateException("No task assigned. Check that the task is unowned and the account exists.");
             }
         }
-        System.out.println("Task assigned.");
+        command.commandLine().getOut().println("Task assigned.");
     }
 
-    private static void serve(Settings settings) throws Exception {
+    private void serve(Settings settings) throws Exception {
         var database = new DatabaseProvider(settings.database(), settings.poolSize());
         var providers = List.of(database, new WebProvider(database, settings.mail().origin(), Mailer.smtp(settings.mail())));
         try (Application app = Application.start(settings.host(), settings.port(), providers)) {
             Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
             Runtime.getRuntime().addShutdownHook(shutdown);
-            System.out.printf("Listening on http://%s:%d%n", settings.host(), app.port());
+            command.commandLine().getOut().printf("Listening on http://%s:%d%n", settings.host(), app.port());
             try {
                 app.join();
             } finally {
@@ -129,10 +243,5 @@ public final class Main {
         } catch (Exception exception) {
             System.getLogger(Main.class.getName()).log(System.Logger.Level.ERROR, "Could not stop HTTP server", exception);
         }
-    }
-
-    private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Usage: java -jar <app>.jar "
-                + "[serve | migrate | migrate:status | migrate:validate | db:seed <account-email> | assign-task <task-id> <account-email>]");
     }
 }

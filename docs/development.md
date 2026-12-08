@@ -108,6 +108,11 @@ npm run test:browser
 docker compose down
 ```
 
+Use `java -jar "$framework_dir/cli/target/laravel4j-cli.jar" --help` for
+generator usage. The generated project's `CommandsTest` cases run without
+PostgreSQL and cover help, argument errors, and prompting. Run them with
+`./mvnw test -Dtest=CommandsTest` from the generated project.
+
 Java feature tests create and drop a PostgreSQL schema per test. Use a test
 role with permission to create schemas. Playwright uses the app’s configured
 schema, which the explicit migration prepares. When running the browser test

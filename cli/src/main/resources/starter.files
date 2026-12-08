@@ -38,3 +38,5 @@ src/test/java/example/tasks/InertiaTestClient.java
 src/test/java/example/tasks/PostgresFixture.java
 src/main/java/example/tasks/TaskFactory.java
 src/main/java/example/tasks/DemoSeeder.java
+src/main/java/example/tasks/Prompts.java
+src/test/java/example/tasks/CommandsTest.java

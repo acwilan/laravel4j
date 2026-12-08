@@ -14,14 +14,22 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public final class Main {
+    private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name>";
     private static final Pattern APP_NAME = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
 
     private Main() {
     }
 
     public static void main(String[] args) {
+        var arguments = List.of(args);
+        if (arguments.equals(List.of("--help")) || arguments.equals(List.of("-h"))
+                || arguments.equals(List.of("new", "--help")) || arguments.equals(List.of("new", "-h"))) {
+            System.out.println(USAGE);
+            System.out.println("Create a new Laravel4j project in the current directory.");
+            return;
+        }
         if (args.length != 2 || !args[0].equals("new")) {
-            System.err.println("Usage: java -jar laravel4j-cli.jar new <app-name>");
+            System.err.println(USAGE);
             System.exit(2);
         }
 
