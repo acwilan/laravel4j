@@ -1,15 +1,17 @@
 package example.tasks;
 
+import io.github.acwilan.laravel4j.database.DatabaseSettings;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
 
 final class PostgresFixture implements AutoCloseable {
-    private final Settings.Database database;
+    private final DatabaseSettings database;
     private final String schema = "test_" + UUID.randomUUID().toString().replace("-", "");
 
-    PostgresFixture(Settings.Database database) throws SQLException {
+    PostgresFixture(DatabaseSettings database) throws SQLException {
         this.database = database;
         execute("CREATE SCHEMA " + schema);
     }
@@ -19,10 +21,10 @@ final class PostgresFixture implements AutoCloseable {
         execute("DROP SCHEMA " + schema + " CASCADE");
     }
 
-    Settings.Database settings() {
+    DatabaseSettings settings() {
         String url = database.jdbcUrl();
         String separator = url.contains("?") ? "&" : "?";
-        return new Settings.Database(url + separator + "currentSchema=" + schema,
+        return new DatabaseSettings(url + separator + "currentSchema=" + schema,
                 database.user(), database.password());
     }
 

@@ -2,6 +2,7 @@ package example.tasks;
 
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import org.flywaydb.core.Flyway;
 
 import java.sql.DriverManager;
@@ -20,7 +21,7 @@ public final class Main {
                 if (args.length != 1) {
                     throw usage();
                 }
-                var database = Settings.Database.from(Environment.system());
+                var database = Settings.database(Environment.system());
                 Flyway.configure().dataSource(database.jdbcUrl(), database.user(), database.password())
                         .load().migrate();
             }
@@ -32,7 +33,7 @@ public final class Main {
                 if (!id.toString().equalsIgnoreCase(args[1]) || args[2].isBlank()) {
                     throw usage();
                 }
-                assignTask(Settings.Database.from(Environment.system()), id, args[2].strip().toLowerCase(Locale.ROOT));
+                assignTask(Settings.database(Environment.system()), id, args[2].strip().toLowerCase(Locale.ROOT));
             }
             case "serve" -> {
                 if (args.length > 1) {
@@ -44,7 +45,7 @@ public final class Main {
         }
     }
 
-    private static void assignTask(Settings.Database database, UUID id, String email) throws SQLException {
+    private static void assignTask(DatabaseSettings database, UUID id, String email) throws SQLException {
         try (var connection = DriverManager.getConnection(database.jdbcUrl(), database.user(), database.password());
              var update = connection.prepareStatement("""
                      UPDATE tasks SET owner_id = account.id

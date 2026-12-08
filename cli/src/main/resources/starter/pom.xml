@@ -42,14 +42,9 @@
             <version>${laravel4j.version}</version>
         </dependency>
         <dependency>
-            <groupId>org.jooq</groupId>
-            <artifactId>jooq</artifactId>
-            <version>3.21.10</version>
-        </dependency>
-        <dependency>
-            <groupId>com.zaxxer</groupId>
-            <artifactId>HikariCP</artifactId>
-            <version>7.0.2</version>
+            <groupId>io.github.acwilan.laravel4j</groupId>
+            <artifactId>laravel4j-database</artifactId>
+            <version>${laravel4j.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>

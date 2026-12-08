@@ -391,7 +391,7 @@ receives `403`.
 ## Change the schema and rebuild
 
 Add a new SQL file under `src/main/resources/db/migration`, such as
-`V2__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
+`V5__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
 schema changes in a new version. Update the Java record and the typed fields in
 `Tasks` when the application starts using the new column.
 
@@ -408,6 +408,25 @@ from the default of 10.
 The generated README lists the defaults and how to change the Compose database
 port. Rebuilding the JAR also rebuilds the frontend and packages its Vite manifest
 and hashed assets.
+
+## Group database writes in a transaction
+
+The starter uses `laravel4j-database` for its HikariCP pool and jOOQ context.
+`DatabaseSettings.postgres(environment, defaults)` reads PostgreSQL connection
+settings with application-supplied defaults. `DatabaseSettings.poolSize` reads
+`DB_POOL_SIZE` separately for the server. The migration command
+passes the connection settings directly to Flyway. The server opens the pool
+in `DatabaseProvider` and closes it at shutdown.
+
+Use `Database.sql()` for standalone queries. For atomic writes, pass a callback
+to `Database.transaction(...)` and execute every statement through the
+callback's jOOQ context. The callback's statements share one JDBC connection,
+commit when it returns, and roll back when it throws. Keep the context inside
+the callback and let failures propagate to the transaction boundary.
+
+`Tasks.create` inserts the task and its creation timestamp in one transaction.
+The V4 migration adds creation records for new tasks. Existing tasks retain
+their data, and deleting a task also deletes its creation record.
 
 ## Test application changes
 
