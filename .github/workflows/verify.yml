@@ -69,6 +69,7 @@ jobs:
       - name: Run browser smoke test
         working-directory: demo
         run: |
+          java -jar target/demo.jar migrate
           npx playwright install --with-deps chromium
           npm run test:browser
       - name: Retain verified launcher for the GitHub release

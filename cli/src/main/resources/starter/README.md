@@ -78,15 +78,16 @@ on their next visit to `/tasks`.
 
 ## Feature tests
 
-Use a local PostgreSQL test database. The HTTP suite applies migrations, starts
-the packaged app on an available port, exercises CRUD, and checks persistence
-across a restart. It also checks user isolation and upgrades an isolated V1
-schema before assigning a legacy task. The Chromium suite checks isolation
-using independent sessions and starts its own application process on
-port 18080. Set `PLAYWRIGHT_PORT` if that port is in use.
+Use a local PostgreSQL test database with a role that can create schemas.
+`TasksIT` shows how to use `PostgresFixture` to migrate and clean up a schema
+per test and `InertiaTestClient` to keep cookies and CSRF tokens across
+requests. It also demonstrates the redirect and validation assertion helpers.
+The Chromium suite checks isolation using independent sessions and starts its
+own application process on port 18080. Set `PLAYWRIGHT_PORT` if that port is in use.
 
 ```sh
 ./mvnw verify -Pfeature-tests
+java -jar target/{{APP_NAME}}.jar migrate
 npx playwright install chromium
 npm run test:browser
 ```
