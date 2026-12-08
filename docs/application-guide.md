@@ -606,6 +606,50 @@ show Next. Invalid page numbers return HTTP 400, and an empty later page
 redirects to the first page. Inserts, deletions, and title changes between
 requests can shift rows between offset-based pages.
 
+## Work with collections, strings, and helpers
+
+Use Java collections, streams, and records for the workflows covered by Laravel
+PHP's [Collections](https://laravel.com/php/docs/13.x/collections),
+[Strings](https://laravel.com/php/docs/13.x/strings), and
+[Helpers](https://laravel.com/php/docs/13.x/helpers) guides.
+
+| Laravel PHP workflow | Java 25 API |
+| --- | --- |
+| `collect()->map()->filter()->unique()->values()` | `list.stream().map(...).filter(...).distinct().toList()` returns an unmodifiable list in encounter order for an ordered stream. |
+| `flatMap`, `groupBy`, `sortBy`, `implode` | Use `Stream.flatMap`, `Collectors.groupingBy`, `Stream.sorted(Comparator.comparing(...))`, and `Collectors.joining`. For groups in insertion order, supply `LinkedHashMap::new` to `groupingBy`. |
+| `Str::contains`, `Str::startsWith`, `Str::replace` | Use `String.contains`, `String.startsWith`, and `String.replace` for literal text. |
+| `data_get`, `optional` | Use typed record accessors and `Optional.ofNullable(...).map(...).orElse(...)` for nullable paths. Use `Map.getOrDefault` for a single key in dynamic data. |
+| `now()`, `Str::uuid()` | Use `Instant.now(clock)` with an injected `Clock` and `UUID.randomUUID()`. |
+
+For example, transform a list of labels while keeping the first occurrence
+of each cleaned value.
+
+```java
+var labels = List.of(" Café ", " ", "Inbox", "Café");
+var cleaned = labels.stream()
+        .map(String::strip)
+        .filter(label -> !label.isEmpty())
+        .distinct()
+        .toList(); // ["Café", "Inbox"]
+```
+
+Use `text.toLowerCase(Locale.ROOT)` for locale-independent keys and pass the
+user's locale for display casing. For example, `"INBOX"` lowercases to `"inbox"`
+with `Locale.ROOT` and `"ınbox"` with `Locale.forLanguageTag("tr")`. Pass an
+explicit locale to `NumberFormat.getNumberInstance(locale)` for display numbers.
+
+`String.length()` counts UTF-16 code units. Use
+`text.codePointCount(0, text.length())` when you need the number of Unicode code
+points. Use `io.github.acwilan.laravel4j.core.UnicodeText.truncate` for previews
+that keep extended grapheme clusters, including combining accents and joined
+emoji, intact. The limit counts source grapheme clusters. The suffix is added
+only when the input is shortened and is outside the limit. Pass an empty suffix
+to omit it.
+
+```java
+var preview = UnicodeText.truncate("👩🏽‍💻 Café", 1, "…"); // "👩🏽‍💻…"
+```
+
 ## Add Redis or MongoDB
 
 The generated Tasks application uses PostgreSQL. To use Redis or MongoDB in
