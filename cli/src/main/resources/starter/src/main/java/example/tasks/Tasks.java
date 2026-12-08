@@ -82,6 +82,10 @@ final class Tasks {
         return sql.deleteFrom(TABLE).where(withId(id).and(ownedBy(ownerId))).execute() == 1;
     }
 
+    void completeFromQueue(UUID id) {
+        sql.update(TABLE).set(COMPLETED, true).where(withId(id).and(COMPLETED.isFalse())).execute();
+    }
+
     private static Condition ownedBy(long ownerId) {
         return OWNER_ID.eq(ownerId);
     }

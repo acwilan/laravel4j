@@ -1,0 +1,246 @@
+package example.tasks;
+
+import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.database.Database;
+import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import io.github.acwilan.laravel4j.database.queue.QueueWorker;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class QueueIT {
+    private static final Duration LEASE = Duration.ofSeconds(90);
+    private static final Duration BACKOFF = Duration.ofHours(1);
+
+    @TempDir
+    Path logs;
+
+    private PostgresFixture fixture;
+    private Database database;
+    private PostgresQueue queue;
+
+    @BeforeEach
+    void migrate() throws Exception {
+        fixture = new PostgresFixture(Settings.database(Environment.system()));
+        var settings = fixture.settings();
+        Flyway.configure().dataSource(settings.jdbcUrl(), settings.user(), settings.password()).load().migrate();
+        database = new Database(settings, 4);
+        queue = new PostgresQueue(database.sql());
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        if (database != null) {
+            database.close();
+        }
+        if (fixture != null) {
+            fixture.close();
+        }
+    }
+
+    @Test
+    void recoversAJobAfterThePackagedWorkerIsKilled() throws Exception {
+        // Given
+        var taskId = UUID.randomUUID();
+        database.sql().execute("INSERT INTO tasks (id, title, completed) VALUES (?, 'Queued task', false)", taskId);
+        UUID jobId;
+        try (var producer = new Database(fixture.settings(), 1)) {
+            jobId = new PostgresQueue(producer.sql()).dispatch("task.complete", taskId.toString(), 2, BACKOFF);
+        }
+
+        // When
+        try (var lock = fixture.connect()) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement("SELECT id FROM tasks WHERE id = ? FOR UPDATE")) {
+                statement.setObject(1, taskId);
+                statement.executeQuery().close();
+            }
+            var process = startWorker("interrupted", "--lease-seconds", "3");
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                while (attempts(jobId) == 0 && process.isAlive() && System.nanoTime() < deadline) {
+                    Thread.sleep(25);
+                }
+                assertThat(attempts(jobId)).withFailMessage(() -> readLog("interrupted")).isEqualTo(1);
+            } finally {
+                process.destroyForcibly();
+                assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            }
+            lock.rollback();
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!leaseExpired(jobId) && System.nanoTime() < deadline) {
+            Thread.sleep(25);
+        }
+        assertThat(leaseExpired(jobId)).isTrue();
+        var restarted = startWorker("restarted");
+        try {
+            assertThat(restarted.waitFor(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(restarted.exitValue()).withFailMessage(() -> readLog("restarted")).isZero();
+        } finally {
+            restarted.destroyForcibly();
+        }
+
+        // Then
+        assertThat(database.sql().fetchOne("SELECT completed FROM tasks WHERE id = ?", taskId)
+                .get("completed", Boolean.class)).isTrue();
+        assertThat(database.sql().fetchOne("SELECT id FROM laravel4j_jobs WHERE id = ?", jobId)).isNull();
+        assertThat(database.sql().fetchOne("SELECT id FROM laravel4j_failed_jobs WHERE id = ?", jobId)).isNull();
+    }
+
+    @Test
+    void concurrentWorkerSkipsLiveLeaseAndRespectsBackoffAndAttemptLimit() throws Exception {
+        // Given
+        UUID id = queue.dispatch("test", "payload", 2, BACKOFF);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var first = worker(job -> {
+            started.countDown();
+            if (!release.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting for the competing worker");
+            }
+            throw new IllegalArgumentException();
+        });
+        var second = worker(job -> {
+            assertThat(job.id()).isEqualTo(id);
+            assertThat(job.attempt()).isEqualTo(2);
+            throw new IllegalStateException();
+        });
+
+        // When
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var processing = executor.submit(first::workOne);
+            try {
+                assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(second.workOne()).isFalse();
+            } finally {
+                release.countDown();
+            }
+            assertThat(processing.get(10, TimeUnit.SECONDS)).isTrue();
+        }
+        assertThat(database.sql().fetchOne("""
+                SELECT available_at > statement_timestamp() + INTERVAL '59 minutes' AS waiting
+                FROM laravel4j_jobs WHERE id = ?
+                """, id).get("waiting", Boolean.class)).isTrue();
+        assertThat(second.workOne()).isFalse();
+        expire(id);
+        assertThat(second.workOne()).isTrue();
+
+        // Then
+        assertThat(database.sql().fetchOne("SELECT id FROM laravel4j_jobs WHERE id = ?", id)).isNull();
+        var failed = database.sql().fetchOne("SELECT payload, attempts, error FROM laravel4j_failed_jobs WHERE id = ?", id);
+        assertThat(failed.get("payload")).isEqualTo("payload");
+        assertThat(failed.get("attempts")).isEqualTo(2);
+        assertThat(failed.get("error")).isEqualTo(IllegalStateException.class.getName());
+    }
+
+    @Test
+    void expiredWorkerCannotAcknowledgeAReplacementAttempt() throws Exception {
+        // Given
+        UUID id = queue.dispatch("test", "payload", 2, BACKOFF);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var first = worker(job -> {
+            started.countDown();
+            if (!release.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting for a replacement lease");
+            }
+        });
+        var second = worker(job -> {
+            release.countDown();
+            assertThat(job.attempt()).isEqualTo(2);
+            throw new InterruptedException();
+        });
+
+        // When
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var processing = executor.submit(first::workOne);
+            try {
+                assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                expire(id);
+                assertThatThrownBy(second::workOne).isInstanceOf(InterruptedException.class);
+            } finally {
+                release.countDown();
+            }
+            assertThat(processing.get(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        // Then
+        assertThat(attempts(id)).isEqualTo(2);
+        assertThat(second.workOne()).isFalse();
+    }
+
+    @Test
+    void archivesAnInterruptedFinalAttemptAfterLeaseExpiry() throws Exception {
+        // Given
+        UUID id = queue.dispatch("test", "payload", 1, BACKOFF);
+        assertThatThrownBy(() -> worker(job -> { throw new InterruptedException(); }).workOne())
+                .isInstanceOf(InterruptedException.class);
+        var replacement = worker(job -> { throw new AssertionError("No attempts should remain"); });
+        expire(id);
+
+        // When
+        boolean archived = replacement.workOne();
+
+        // Then
+        assertThat(archived).isTrue();
+        assertThat(database.sql().fetchOne("SELECT id FROM laravel4j_jobs WHERE id = ?", id)).isNull();
+        assertThat(database.sql().fetchOne("SELECT error FROM laravel4j_failed_jobs WHERE id = ?", id).get("error"))
+                .isEqualTo("Final attempt lease expired");
+    }
+
+    private QueueWorker worker(QueueWorker.Handler handler) {
+        return new QueueWorker(queue, Map.of("test", handler), LEASE);
+    }
+
+    private int attempts(UUID id) {
+        return database.sql().fetchOne("SELECT attempts FROM laravel4j_jobs WHERE id = ?", id)
+                .get("attempts", Integer.class);
+    }
+
+    private void expire(UUID id) {
+        database.sql().execute("UPDATE laravel4j_jobs SET available_at = statement_timestamp() WHERE id = ?", id);
+    }
+
+    private boolean leaseExpired(UUID id) {
+        return database.sql().fetchOne("""
+                SELECT available_at <= statement_timestamp() AS expired FROM laravel4j_jobs WHERE id = ?
+                """, id).get("expired", Boolean.class);
+    }
+
+    private Process startWorker(String label, String... options) throws Exception {
+        var settings = fixture.settings();
+        var args = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", System.getProperty("app.jar"), "queue:work", "--once"));
+        args.addAll(List.of(options));
+        var command = new ProcessBuilder(args);
+        command.environment().put("DB_URL", settings.jdbcUrl());
+        command.environment().put("DB_USER", settings.user());
+        command.environment().put("DB_PASSWORD", settings.password());
+        return command.redirectErrorStream(true).redirectOutput(logs.resolve(label).toFile()).start();
+    }
+
+    private String readLog(String label) {
+        try {
+            return Files.readString(logs.resolve(label));
+        } catch (Exception exception) {
+            return exception.toString();
+        }
+    }
+}

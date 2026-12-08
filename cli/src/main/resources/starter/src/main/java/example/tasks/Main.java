@@ -5,6 +5,8 @@ import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
+import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import io.github.acwilan.laravel4j.database.queue.QueueWorker;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.jooq.SQLDialect;
@@ -23,8 +25,10 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
@@ -122,6 +126,29 @@ public final class Main implements Callable<Integer> {
     int migrationValidation() {
         return validateMigrations(flyway().createSchemas(false).ignoreMigrationPatterns("*:pending").load())
                 ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
+    }
+
+    @Command(name = "queue:work", description = "Process jobs from the PostgreSQL queue.")
+    void workQueue(
+            @Option(names = "--once", description = "Poll once and exit.") boolean once,
+            @Option(names = "--lease-seconds", defaultValue = "90", description = "Lease duration in seconds.")
+            int leaseSeconds,
+            @Option(names = "--poll-ms", defaultValue = "1000", description = "Idle poll interval in milliseconds.")
+            int pollMillis) throws InterruptedException {
+        if (leaseSeconds < 1 || pollMillis < 1) {
+            throw invalid("Lease and poll interval must be positive.");
+        }
+        try (var database = new Database(Settings.database(environment), 1, SQLDialect.POSTGRES)) {
+            var tasks = new Tasks(database);
+            var worker = new QueueWorker(new PostgresQueue(database.sql()),
+                    Map.of("task.complete", job -> tasks.completeFromQueue(UUID.fromString(job.payload()))),
+                    Duration.ofSeconds(leaseSeconds));
+            if (once) {
+                worker.workOne();
+            } else {
+                worker.run(Duration.ofMillis(pollMillis));
+            }
+        }
     }
 
     @Command(name = "db:seed", description = "Seed demo tasks for an existing account.")

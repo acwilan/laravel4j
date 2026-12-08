@@ -114,7 +114,10 @@ PostgreSQL and cover help, argument errors, and prompting. Run them with
 `./mvnw test -Dtest=CommandsTest,SourceGeneratorTest` from the generated
 project. The generator tests cover scaffold placement, invalid names, and
 preservation of an edited file on repeat generation. The feature suite
-also checks the sample extension route through the packaged app.
+also checks the sample extension route through the packaged app. `QueueIT`
+runs against PostgreSQL and checks worker process restart, lease recovery,
+concurrent claims, backoff, and failed jobs. Run it on its own with
+`./mvnw verify -Pfeature-tests -Dit.test=QueueIT` in the generated project.
 
 Java feature tests create and drop a PostgreSQL schema per test. Use a test
 role with permission to create schemas. Playwright uses the app’s configured
