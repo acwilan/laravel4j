@@ -30,7 +30,7 @@ class CommandsTest {
 
         // Then
         assertThat(status).isZero();
-        assertThat(out.toString()).contains("Usage:", "Commands:", "serve", "migrate:status", "db:seed", "assign-task",
+        assertThat(out.toString()).contains("Usage:", "Commands:", "serve", "migrate:status", "db:seed", "assign-task", "queue:work",
                 "make:controller", "make:middleware", "make:provider", "make:test");
         assertThat(errors.toString()).isEmpty();
     }
@@ -56,6 +56,8 @@ class CommandsTest {
             "serve --port -1|Port must be between",
             "serve --unknown|Unknown option",
             "migrate extra|Unmatched argument",
+            "queue:work --lease-seconds 0|Lease and poll interval must be positive",
+            "queue:work --poll-ms -1|Lease and poll interval must be positive",
             "make:controller|Missing required parameter",
             "make:provider ../Outside|Expected a simple or qualified Java class name",
             "assign-task 1-1-1-1-1 owner@example.test|Task ID must be a UUID"

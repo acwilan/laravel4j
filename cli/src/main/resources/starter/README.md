@@ -55,6 +55,19 @@ HikariCP pool and must be a positive integer. Migration commands read only the
 database URL, username, and password. Configuration validation errors name the variable
 that needs attention and omit its value.
 
+## Run the PostgreSQL queue worker
+
+```sh
+java -jar target/{{APP_NAME}}.jar migrate
+java -jar target/{{APP_NAME}}.jar queue:work
+```
+
+Use `queue:work --help` for the lease, idle poll, and single-poll options.
+The starter registers a `task.complete` handler with a task UUID as its
+payload. Dispatch and register additional handlers using the
+[application guide](https://github.com/acwilan/laravel4j/blob/main/docs/application-guide.md#queue-background-jobs-in-postgresql).
+Jobs are delivered at least once, so handlers must be idempotent.
+
 ## Inspect and validate migrations
 
 ```sh

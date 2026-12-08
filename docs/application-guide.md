@@ -480,6 +480,69 @@ submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
 receives `403`.
 
+## Queue background jobs in PostgreSQL
+
+Apply the starter's `V5__create_job_queue.sql` migration with the packaged
+`migrate` command. Existing applications can copy that SQL into their next
+Flyway migration. The queue API is in `laravel4j-database` and takes a
+PostgreSQL `DSLContext`.
+
+Dispatch with a stable job type, a text payload, a maximum number of attempts,
+and a fixed retry delay. Use the transaction's context to commit or roll back
+dispatch together with application writes.
+
+```java
+import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import java.time.Duration;
+
+// In server-side code, after authorizing the action and obtaining the task ID:
+database.transaction(transaction -> {
+    new PostgresQueue(transaction).dispatch("task.complete", taskId.toString(),
+            3, Duration.ofSeconds(30));
+});
+```
+
+The starter's `queue:work` command uses the same database settings as
+`migrate`. It registers `task.complete`, which marks a task complete by UUID.
+Register your own handlers by adding entries to the map passed to
+`QueueWorker` in `Main`. The worker supplies the job UUID, type, payload, and
+current attempt number to the handler. Keep job types and payload formats
+readable by workers as you deploy changes.
+
+```sh
+java -jar target/demo.jar migrate
+java -jar target/demo.jar queue:work
+java -jar target/demo.jar queue:work --once
+```
+
+Run the worker as a separate process under a supervisor that restarts it
+after failures. Start multiple copies to process jobs concurrently. Each
+poll can process one job and archive one expired final attempt. `--once`
+exits after one poll, even if no jobs are ready. The default idle poll interval
+is 1000 milliseconds (`--poll-ms`) and the default lease is 90 seconds
+(`--lease-seconds`). Set the lease longer than a handler's expected runtime.
+Leases expire without renewal or forced handler cancellation.
+
+- A claim locks and skips rows already being claimed by other workers. It
+  consumes one attempt and commits before running the handler.
+- A successful handler removes the job if it still owns a live lease. A
+  handler exception or an unknown job type releases the job after its fixed
+  backoff. On the final attempt, the worker atomically moves the job to
+  `laravel4j_failed_jobs` with the original ID, type, payload, attempt count,
+  failure timestamp and exception class or a queue error description.
+- If a worker exits or is interrupted before settling the job, the next
+  attempt is eligible at lease expiry. This recovery uses the lease duration
+  as its delay. If the attempt budget is exhausted, the next poll archives
+  the job. An expired attempt cannot settle a later claim.
+- Delivery is at least once. A worker may complete its side effects and exit
+  before acknowledging the job, or a handler may still be running when
+  another worker claims the expired lease. Make handlers idempotent. For
+  example, apply a repeatable state update or record the job ID under a
+  unique constraint in the same transaction as the side effect.
+
+Laravel's [queue documentation](https://laravel.com/php/docs/13.x/queues)
+describes the database queue, retry delays, failed jobs, and worker deployment.
+
 ## Run application commands
 
 ```sh
@@ -531,7 +594,7 @@ existing file.
 ## Change the schema and rebuild
 
 Add a new SQL file under `src/main/resources/db/migration`, such as
-`V5__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
+`V6__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
 schema changes in a new version. Update the Java record and the typed fields in
 `Tasks` when the application starts using the new column.
 

@@ -176,7 +176,7 @@ final class TasksIT {
         migrate(database.settings().jdbcUrl(), log);
 
         // Then
-        assertThat(appliedMigrations()).isEqualTo(4);
+        assertThat(appliedMigrations()).isEqualTo(5);
     }
 
     @ParameterizedTest
@@ -195,7 +195,7 @@ final class TasksIT {
             assertThat(exitCode).withFailMessage(() -> output).isZero();
             String state = migrated ? "Success" : "Pending";
             assertThat(output).containsPattern("(?m)^1\\s+" + state + "\\s+");
-            assertThat(output).containsPattern("(?m)^4\\s+" + state + "\\s+");
+            assertThat(output).containsPattern("(?m)^5\\s+" + state + "\\s+");
             assertThat(output).doesNotContain(migrated ? "Pending" : "Success");
         }
     }
@@ -216,7 +216,7 @@ final class TasksIT {
             assertThat(exitCode).withFailMessage(() -> output).isZero();
             assertThat(output).contains("Migration validation passed.");
             if (migrated) {
-                assertThat(appliedMigrations()).isEqualTo(4);
+                assertThat(appliedMigrations()).isEqualTo(5);
             } else {
                 try (var connection = fixture.connect(); var statement = connection.createStatement();
                      var result = statement.executeQuery("SELECT to_regclass('flyway_schema_history')")) {
