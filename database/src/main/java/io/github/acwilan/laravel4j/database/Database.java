@@ -13,6 +13,10 @@ public final class Database implements AutoCloseable {
     private final HikariDataSource pool;
     private final DSLContext sql;
 
+    public Database(DatabaseSettings settings, int poolSize) {
+        this(settings, poolSize, settings.dialect());
+    }
+
     public Database(DatabaseSettings settings, int poolSize, SQLDialect dialect) {
         var config = new HikariConfig();
         config.setJdbcUrl(settings.jdbcUrl());

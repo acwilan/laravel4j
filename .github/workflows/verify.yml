@@ -37,6 +37,8 @@ jobs:
           -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
       - name: Build framework and generate starter
         if: inputs.published-version == ''
+        env:
+          DATABASE_CONTAINER_TESTS: 'true'
         run: |
           ./mvnw -B -ntp install
           java -jar cli/target/laravel4j-cli.jar new demo

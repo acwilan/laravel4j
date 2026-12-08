@@ -60,6 +60,20 @@ Install the updated framework artifacts before regenerating an app. The
 generated POM resolves the framework version from the local Maven repository,
 so use the same Maven repository for both builds.
 
+## Verify database compatibility
+
+```sh
+./mvnw -pl database -am test
+DATABASE_CONTAINER_TESTS=true ./mvnw -pl database -am test
+```
+
+The first command exercises named connection selection, Flyway migrations, and
+transactional CRUD with file-backed SQLite. The second also starts PostgreSQL
+18, MySQL 8.4, MariaDB 11.4, and SQL Server 2022 with Docker. Use a Docker host
+that can run the SQL Server AMD64 image. The test accepts Microsoft's SQL
+Server container license terms when starting that image. GitHub's Verify
+workflow runs all five engines.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch

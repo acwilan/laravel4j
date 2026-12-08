@@ -466,11 +466,52 @@ settings with application-supplied defaults. `DatabaseSettings.poolSize` reads
 passes the connection settings directly to Flyway. The server opens the pool
 in `DatabaseProvider` and closes it at shutdown.
 
+### Select a named connection
+
+Create one `DatabaseConnections` registry for the application. Each entry has
+its own pool, which opens the first time that connection is selected. The
+constructor takes the default connection name. Close the registry at application
+shutdown to release its pools.
+
+```java
+var environment = Environment.system();
+try (var databases = new DatabaseConnections("primary", Map.of(
+        "primary", new DatabaseConnections.Connection(DatabaseSettings.named(environment, "primary"), 10),
+        "reporting", new DatabaseConnections.Connection(DatabaseSettings.named(environment, "reporting"), 1)))) {
+    var primary = databases.connection();
+    var reporting = databases.connection("reporting");
+    // Use primary.sql() and reporting.sql() for queries on their respective databases.
+}
+```
+
+This example requires `DB_PRIMARY_URL` and `DB_REPORTING_URL`. Each accepts
+optional `_USER` and `_PASSWORD` variables with the same prefix. Names start
+with a lowercase ASCII letter and can contain lowercase ASCII letters, digits,
+and underscores. Add the corresponding JDBC driver to the application's
+runtime dependencies.
+
+| JDBC URL prefix | jOOQ dialect | Migration and query notes |
+| --- | --- | --- |
+| `jdbc:postgresql:` | `POSTGRES` | Add Flyway's `flyway-database-postgresql` module. The Tasks starter uses PostgreSQL-specific types such as `timestamptz`. |
+| `jdbc:sqlite:` | `SQLITE` | Use an absolute file path so pooled connections share the database. SQLite allows one writer at a time. Its Flyway support comes from `flyway-core`. |
+| `jdbc:mysql:` | `MYSQL` | Use InnoDB for transactions and add Flyway's `flyway-mysql` module. DDL can implicitly commit. |
+| `jdbc:mariadb:` | `MARIADB` | Use InnoDB for transactions and add Flyway's `flyway-mysql` module. DDL can implicitly commit. |
+| `jdbc:sqlserver:` | `DEFAULT` | Add Flyway's `flyway-sqlserver` module. jOOQ Open Source renders generic SQL. Use SQL Server syntax explicitly for features such as pagination and generated-value retrieval. |
+
+For each database, configure Flyway with the selected connection's
+`dataSource()` and the migration locations appropriate to that schema and engine.
+The Tasks starter, including its migrations and database-backed authentication,
+uses PostgreSQL. Its existing `DB_URL`, `DB_USER`, `DB_PASSWORD`, and
+`DB_POOL_SIZE` settings still apply.
+
+### Run statements on one connection
+
 Use `Database.sql()` for standalone queries. For atomic writes, pass a callback
 to `Database.transaction(...)` and execute every statement through the
 callback's jOOQ context. The callback's statements share one JDBC connection,
 commit when it returns, and roll back when it throws. Keep the context inside
-the callback and let failures propagate to the transaction boundary.
+the callback and let failures propagate to the transaction boundary. Each
+transaction is scoped to the selected connection.
 
 `Tasks.create` inserts the task and its creation timestamp in one transaction.
 The V4 migration adds creation records for new tasks. Existing tasks retain

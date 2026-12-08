@@ -1,9 +1,11 @@
 package io.github.acwilan.laravel4j.database;
 
 import io.github.acwilan.laravel4j.core.Environment;
+import org.jooq.SQLDialect;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.function.Function;
 
 public record DatabaseSettings(String jdbcUrl, String user, String password) {
@@ -21,9 +23,48 @@ public record DatabaseSettings(String jdbcUrl, String user, String password) {
                 environment.getOrDefault("DB_PASSWORD", defaults.password(), Function.identity()));
     }
 
+    /** Loads a named connection from DB_<NAME>_URL, DB_<NAME>_USER and DB_<NAME>_PASSWORD. */
+    public static DatabaseSettings named(Environment environment, String name) {
+        if (!name.matches("[a-z][a-z0-9_]*")) {
+            throw new IllegalArgumentException("Connection names must use lowercase ASCII letters, digits or underscores");
+        }
+        String prefix = "DB_" + name.toUpperCase(Locale.ROOT);
+        return new DatabaseSettings(
+                environment.required(prefix + "_URL", DatabaseSettings::supportedUrl),
+                environment.getOrDefault(prefix + "_USER", "", Function.identity()),
+                environment.getOrDefault(prefix + "_PASSWORD", "", Function.identity()));
+    }
+
+    public SQLDialect dialect() {
+        return dialect(jdbcUrl);
+    }
+
     public static int poolSize(Environment environment, int defaultSize) {
         return environment.getOrDefault("DB_POOL_SIZE", Integer.toString(defaultSize),
                 value -> integer(value, 1, Integer.MAX_VALUE));
+    }
+
+    private static String supportedUrl(String value) {
+        if (dialect(value) == SQLDialect.POSTGRES) {
+            return jdbcUrl(value);
+        }
+        return value;
+    }
+
+    private static SQLDialect dialect(String value) {
+        String[] parts = value.split(":", 3);
+        if (parts.length == 3 && parts[0].equals("jdbc") && !parts[2].isBlank()) {
+            return switch (parts[1]) {
+                case "postgresql" -> SQLDialect.POSTGRES;
+                case "sqlite" -> SQLDialect.SQLITE;
+                case "mysql" -> SQLDialect.MYSQL;
+                case "mariadb" -> SQLDialect.MARIADB;
+                // SQL Server-specific rendering is unavailable in jOOQ Open Source.
+                case "sqlserver" -> SQLDialect.DEFAULT;
+                default -> throw new IllegalArgumentException("Unsupported JDBC URL");
+            };
+        }
+        throw new IllegalArgumentException("Unsupported JDBC URL");
     }
 
     private static String nonBlank(String value) {

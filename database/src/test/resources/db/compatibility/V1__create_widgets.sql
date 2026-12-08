@@ -1,0 +1,4 @@
+CREATE TABLE widgets (
+    id INTEGER NOT NULL PRIMARY KEY,
+    label VARCHAR(100) NOT NULL
+);
