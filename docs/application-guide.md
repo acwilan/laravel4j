@@ -237,6 +237,17 @@ standalone router, use `Application.start(host, port, router)`.
 
 ## Add a JSON route
 
+Declare a DTO in `TaskRoutes` with the fields you want clients to receive.
+Import `io.github.acwilan.laravel4j.core.JsonResource` and define the mapping
+from the repository's list projection to that DTO.
+
+```java
+record TaskResponse(UUID id, String title, boolean completed) {}
+
+private static final JsonResource<Tasks.ListedTask, TaskResponse> TASK_RESOURCE =
+        task -> new TaskResponse(task.id(), task.title(), task.completed());
+```
+
 Add this route inside `TaskRoutes.register`. Use the session account to scope
 the JSON list according to the same rules as the task index.
 
@@ -244,13 +255,21 @@ the JSON list according to the same rules as the task index.
 router.get("/api/tasks", request -> {
     var user = auth.currentUser(request)
             .orElseThrow(() -> new HttpException(401, "Sign in required"));
-    return Response.json(200, tasks.forOwner(user.id()))
+    var page = tasks.pageForOwner(user.id(), pageNumber(request));
+    return TASK_RESOURCE.page(200, page.tasks(), page.number(), Tasks.PAGE_SIZE, page.hasNext())
             .withHeader("Cache-Control", "private, no-store");
 });
 ```
 
 Rebuild with `./mvnw package`, restart the application JAR, and visit
-`http://127.0.0.1:8080/api/tasks` in your signed-in browser.
+`http://127.0.0.1:8080/api/tasks?page=1` in your signed-in browser.
+
+The paginated response contains a `data` array and a `meta` object with the
+one-based `page`, configured `perPage`, and whether another page exists
+(`hasNext`). An empty result uses `"data":[]` and still includes metadata.
+Use `TASK_RESOURCE.response(status, task)` for a single DTO under `data`
+or `TASK_RESOURCE.collection(status, tasks)` for an unpaginated `data` array.
+`Response.json(status, body)` continues to serialize the supplied body directly.
 
 Register method-specific routes with `get`, `post`, `patch`, `delete`, or
 `on(method, path, handler)`. A path such as `/tasks/{id}/edit` exposes its ID
