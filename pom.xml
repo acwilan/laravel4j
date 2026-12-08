@@ -35,6 +35,8 @@
         <module>core</module>
         <module>inertia</module>
         <module>database</module>
+        <module>redis</module>
+        <module>mongodb</module>
         <module>cli</module>
     </modules>
 

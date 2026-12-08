@@ -537,6 +537,83 @@ show Next. Invalid page numbers return HTTP 400, and an empty later page
 redirects to the first page. Inserts, deletions, and title changes between
 requests can shift rows between offset-based pages.
 
+## Add Redis or MongoDB
+
+The generated Tasks application uses PostgreSQL. To use Redis or MongoDB in
+your application, add the corresponding Maven dependency under
+`io.github.acwilan.laravel4j` at your framework version. An application can
+use either integration on its own.
+
+### Redis
+
+Add `laravel4j-redis` and set `REDIS_URL`, for example
+`redis://127.0.0.1:6379/0`. Use `rediss://` for TLS. The URL can carry
+credentials and a Redis database index. Supply credential-bearing URLs through
+your deployment's secret store.
+
+```java
+try (var redis = RedisStore.from(Environment.system())) {
+    redis.set("tasks:recent", "42", Duration.ofMinutes(5));
+    Optional<String> recent = redis.get("tasks:recent");
+}
+```
+
+Import `io.github.acwilan.laravel4j.redis.RedisStore`,
+`io.github.acwilan.laravel4j.core.Environment`, `java.time.Duration`, and
+`java.util.Optional`. The two-argument `set` writes a persistent value.
+`get` returns an empty optional for a missing or expired key. Connection and
+command failures propagate as Jedis exceptions, so callers can handle an
+outage separately from a cache miss. Create one pooled store at application
+startup, inject it where needed, and close it at shutdown.
+[Laravel Redis configuration](https://laravel.com/php/docs/13.x/redis)
+
+### MongoDB
+
+Add `laravel4j-mongodb` and set `MONGODB_URI` and `MONGODB_DATABASE`
+independently of your SQL settings. For local development, use
+`mongodb://127.0.0.1:27017` and a database name such as `task_documents`.
+The URI can include driver options such as `serverSelectionTimeoutMS`. Include
+`authSource` when your credentials belong to another database.
+
+Use a dedicated Java record or class for your document and map BSON fields
+explicitly. The repository assigns the `ObjectId` and passes the stored
+`_id` to your read mapper.
+
+```java
+import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.mongodb.DocumentMapper;
+import io.github.acwilan.laravel4j.mongodb.MongoDocuments;
+import org.bson.Document;
+import org.bson.types.ObjectId;
+
+record Note(ObjectId id, String title) {}
+
+try (var mongo = MongoDocuments.from(Environment.system())) {
+    var notes = mongo.repository("notes", new DocumentMapper<Note>() {
+        public Document write(Note note) {
+            return new Document("title", note.title());
+        }
+
+        public Note read(Document document) {
+            return new Note(document.getObjectId("_id"), document.getString("title"));
+        }
+    });
+
+    ObjectId id = notes.insert(new Note(null, "Draft"));
+    notes.replace(id, new Note(id, "Published"));
+    var published = notes.find(id);
+    notes.delete(id);
+}
+```
+
+`replace` writes the full document while preserving its ID. It returns
+`false` for a missing ID, as does `delete`. `find` returns an empty
+optional for a missing ID. Repositories require acknowledged writes. Driver
+errors propagate to the caller. Share one
+`MongoDocuments` instance across repositories for the database and close it
+at application shutdown.
+[Laravel MongoDB integration](https://laravel.com/php/docs/13.x/mongodb)
+
 ## Test application changes
 
 From the generated app, with a local PostgreSQL test database available:

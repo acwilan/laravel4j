@@ -74,6 +74,20 @@ that can run the SQL Server AMD64 image. The test accepts Microsoft's SQL
 Server container license terms when starting that image. GitHub's Verify
 workflow runs all five engines.
 
+## Verify Redis and MongoDB integrations
+
+Run the optional modules against disposable Redis and MongoDB containers.
+Docker must be running.
+
+```bash
+DATABASE_CONTAINER_TESTS=true ./mvnw -pl redis,mongodb -am test
+```
+
+The Verify workflow enables these tests through the same environment variable
+as the SQL compatibility tests. See the
+[application integration guide](application-guide.md#add-redis-or-mongodb)
+for dependency and environment settings.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch
