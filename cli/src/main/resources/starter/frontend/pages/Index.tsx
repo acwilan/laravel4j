@@ -8,11 +8,13 @@ export type Task = {
 };
 
 type Props = {
-    tasks: Task[];
+    tasks: (Task & { createdAt: string | null })[];
+    pageNumber: number;
+    hasNextPage: boolean;
     csrfToken: string;
 };
 
-export default function Index({ tasks, csrfToken }: Props) {
+export default function Index({ tasks, pageNumber, hasNextPage, csrfToken }: Props) {
     const [deleting, setDeleting] = useState<string | null>(null);
 
     function remove(task: Task) {
@@ -48,6 +50,11 @@ export default function Index({ tasks, csrfToken }: Props) {
                                 <span className={task.completed ? 'status completed' : 'status'}>
                                     {task.completed ? 'Completed' : 'Open'}
                                 </span>
+                                {task.createdAt && (
+                                    <time dateTime={task.createdAt}>
+                                        {new Date(task.createdAt).toLocaleDateString()}
+                                    </time>
+                                )}
                             </div>
                             <div className="row-actions">
                                 <Link href={`/tasks/${task.id}/edit`} aria-label={`Edit ${task.title}`}>Edit</Link>
@@ -59,6 +66,13 @@ export default function Index({ tasks, csrfToken }: Props) {
                         </li>
                     ))}
                 </ul>
+            )}
+            {(pageNumber > 1 || hasNextPage) && (
+                <nav className="row-actions" aria-label="Task pages">
+                    {pageNumber > 1 && <Link href={pageNumber === 2 ? '/tasks' : `/tasks?page=${pageNumber - 1}`}>Previous</Link>}
+                    <span>Page {pageNumber}</span>
+                    {hasNextPage && <Link href={`/tasks?page=${pageNumber + 1}`}>Next</Link>}
+                </nav>
             )}
         </main>
     );

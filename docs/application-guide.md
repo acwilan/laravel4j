@@ -428,6 +428,26 @@ the callback and let failures propagate to the transaction boundary.
 The V4 migration adds creation records for new tasks. Existing tasks retain
 their data, and deleting a task also deletes its creation record.
 
+## Query and map related records
+
+Use typed jOOQ fields in query predicates so values such as owner IDs and task
+UUIDs bind as parameters. In `Tasks`, the `ownedBy` and `withId` conditions
+can be composed with `and`. The repository selects the fields it needs and maps
+them explicitly into Java records. The `task` mapper is shared by list and
+detail queries.
+
+`Tasks.pageForOwner` loads each task's optional creation record with a
+`LEFT JOIN` in the page query. Its field converter maps PostgreSQL
+`timestamptz` to a UTC ISO 8601 string for the frontend. Older tasks without
+a creation record remain visible and have a null `createdAt`.
+
+The task index accepts a positive, one-based `page` query parameter and shows
+20 tasks at a time. It orders by title and then by task ID to keep tied titles
+in a consistent order. The query reads one extra row to determine whether to
+show Next. Invalid page numbers return HTTP 400, and an empty later page
+redirects to the first page. Inserts, deletions, and title changes between
+requests can shift rows between offset-based pages.
+
 ## Test application changes
 
 From the generated app, with a local PostgreSQL test database available:

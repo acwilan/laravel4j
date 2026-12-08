@@ -11,6 +11,7 @@ import io.github.acwilan.laravel4j.core.Validation;
 import io.github.acwilan.laravel4j.inertia.Inertia;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,7 +50,27 @@ final class TaskRoutes {
         if (user.isEmpty()) {
             return inertia.redirect(request, "/sign-in");
         }
-        return inertia.render(request, "Tasks/Index", Map.of("tasks", tasks.forOwner(user.get().id())));
+        var page = tasks.pageForOwner(user.get().id(), pageNumber(request));
+        if (page.number() > 1 && page.tasks().isEmpty()) {
+            return inertia.redirect(request, "/tasks");
+        }
+        return inertia.render(request, "Tasks/Index", Map.of(
+                "tasks", page.tasks(), "pageNumber", page.number(), "hasNextPage", page.hasNext()));
+    }
+
+    private static int pageNumber(Request request) {
+        var values = request.query().getOrDefault("page", List.of("1"));
+        if (values.size() == 1) {
+            try {
+                int page = Integer.parseInt(values.getFirst());
+                if (page > 0) {
+                    return page;
+                }
+            } catch (NumberFormatException ignored) {
+                // Invalid page numbers share the same response.
+            }
+        }
+        throw new HttpException(400, "Invalid page number");
     }
 
     private Response newTask(Request request) throws SQLException {
