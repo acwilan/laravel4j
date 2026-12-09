@@ -92,6 +92,19 @@ as the SQL compatibility tests. See the
 [application integration guide](application-guide.md#add-redis-or-mongodb)
 for dependency and environment settings.
 
+## Verify cache stores and locks
+
+Run the shared store contract against memory, PostgreSQL 18, and Redis with
+Docker running.
+
+```bash
+DATABASE_CONTAINER_TESTS=true ./mvnw -pl redis -am test -Dtest=CacheStoreContractTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+Omit `DATABASE_CONTAINER_TESTS` to run the in-memory cases alone. The suite
+checks expiration, atomic insertion and acquisition, and release by owner
+token across store instances.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch

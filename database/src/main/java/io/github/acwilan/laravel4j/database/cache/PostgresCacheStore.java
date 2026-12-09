@@ -1,0 +1,90 @@
+package io.github.acwilan.laravel4j.database.cache;
+
+import io.github.acwilan.laravel4j.core.cache.CacheStore;
+import org.jooq.DSLContext;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** A shared cache backed by application-managed PostgreSQL tables. */
+public final class PostgresCacheStore implements CacheStore {
+    private final DSLContext sql;
+    private final String namespace;
+
+    public PostgresCacheStore(DSLContext sql, String namespace) {
+        this.sql = Objects.requireNonNull(sql);
+        this.namespace = Objects.requireNonNull(namespace);
+    }
+
+    @Override
+    public Optional<String> get(String key) {
+        return sql.fetchOptional("""
+                SELECT value FROM laravel4j_cache WHERE namespace = ? AND cache_key = ?
+                AND (expires_at IS NULL OR expires_at > clock_timestamp())
+                """, namespace, Objects.requireNonNull(key)).map(row -> row.get("value", String.class));
+    }
+
+    @Override
+    public void put(String key, String value, Duration ttl) {
+        write(key, value, CacheStore.ttlMillis(ttl));
+    }
+
+    @Override
+    public void forever(String key, String value) {
+        write(key, value, null);
+    }
+
+    @Override
+    public boolean add(String key, String value, Duration ttl) {
+        long millis = CacheStore.ttlMillis(ttl);
+        return sql.execute("""
+                INSERT INTO laravel4j_cache (namespace, cache_key, value, expires_at)
+                VALUES (?, ?, ?, clock_timestamp() + (? * INTERVAL '1 millisecond'))
+                ON CONFLICT (namespace, cache_key) DO UPDATE
+                SET value = EXCLUDED.value, expires_at = clock_timestamp() + (? * INTERVAL '1 millisecond')
+                WHERE laravel4j_cache.expires_at <= clock_timestamp()
+                """, namespace, Objects.requireNonNull(key), Objects.requireNonNull(value), millis, millis) == 1;
+    }
+
+    @Override
+    public boolean forget(String key) {
+        return sql.execute("""
+                DELETE FROM laravel4j_cache WHERE namespace = ? AND cache_key = ?
+                AND (expires_at IS NULL OR expires_at > clock_timestamp())
+                """, namespace, Objects.requireNonNull(key)) == 1;
+    }
+
+    @Override
+    public Optional<UUID> tryLock(String name, Duration lease) {
+        UUID owner = UUID.randomUUID();
+        long millis = CacheStore.ttlMillis(lease);
+        int acquired = sql.execute("""
+                INSERT INTO laravel4j_cache_locks (namespace, lock_name, owner, expires_at)
+                VALUES (?, ?, ?, clock_timestamp() + (? * INTERVAL '1 millisecond'))
+                ON CONFLICT (namespace, lock_name) DO UPDATE
+                SET owner = EXCLUDED.owner, expires_at = clock_timestamp() + (? * INTERVAL '1 millisecond')
+                WHERE laravel4j_cache_locks.expires_at <= clock_timestamp()
+                """, namespace, Objects.requireNonNull(name), owner, millis, millis);
+        return acquired == 1 ? Optional.of(owner) : Optional.empty();
+    }
+
+    @Override
+    public boolean releaseLock(String name, UUID owner) {
+        return sql.execute("""
+                DELETE FROM laravel4j_cache_locks WHERE namespace = ? AND lock_name = ?
+                AND owner = ? AND expires_at > clock_timestamp()
+                """, namespace, Objects.requireNonNull(name), Objects.requireNonNull(owner)) == 1;
+    }
+
+    private void write(String key, String value, Long millis) {
+        sql.execute("""
+                INSERT INTO laravel4j_cache (namespace, cache_key, value, expires_at)
+                VALUES (?, ?, ?, clock_timestamp() + (CAST(? AS bigint) * INTERVAL '1 millisecond'))
+                ON CONFLICT (namespace, cache_key) DO UPDATE
+                SET value = EXCLUDED.value,
+                    expires_at = clock_timestamp() + (CAST(? AS bigint) * INTERVAL '1 millisecond')
+                """, namespace, Objects.requireNonNull(key), Objects.requireNonNull(value), millis, millis);
+    }
+}
