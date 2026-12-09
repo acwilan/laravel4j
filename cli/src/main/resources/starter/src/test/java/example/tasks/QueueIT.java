@@ -83,8 +83,9 @@ class QueueIT {
         assertThat(status).withFailMessage(errors::toString).isZero();
         assertThat(output.toString()).contains("--port");
         assertThat(queue.status().ready()).isEqualTo(1);
-        assertThat(database.sql().fetchOne("SELECT type, payload FROM laravel4j_jobs").get("payload"))
-                .isEqualTo(taskId.toString());
+        var job = queue.poll(LEASE.toMillis()).reservation().orElseThrow().job();
+        assertThat(job.type()).isEqualTo("task.complete");
+        assertThat(job.payload()).isEqualTo(taskId.toString());
     }
 
     @Test
