@@ -86,23 +86,6 @@ public final class Main implements Callable<Integer> {
         return serveCommand(null, null);
     }
 
-    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err) {
-        return run(args, environment, prompts, out, err, Main::configureSchedule);
-    }
-
-    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err,
-                   BiConsumer<Main, Scheduler> schedules) {
-        var commandLine = new CommandLine(new Main(environment, prompts, schedules))
-                .setExpandAtFiles(false)
-                .setOut(out)
-                .setErr(err)
-                .setExecutionExceptionHandler((exception, command, result) -> {
-                    command.getErr().println("Error: " + exception.getMessage());
-                    return CommandLine.ExitCode.SOFTWARE;
-                });
-        return commandLine.execute(args);
-    }
-
     @Command(name = "help", description = "Show help for an application command.")
     void help(
             @Parameters(index = "0", arity = "0..1", paramLabel = "COMMAND",
@@ -170,34 +153,6 @@ public final class Main implements Callable<Integer> {
             }
             default -> throw invalid("SCHEDULE_CACHE_BACKEND must be postgres or redis.");
         };
-    }
-
-    void configureSchedule(Scheduler scheduler) {
-        // Register this application's cron schedules here. See the application guide for examples.
-    }
-
-    void runScheduledCommand(String name, String... args) {
-        var root = command.commandLine();
-        if (name.equals("schedule:run") || !root.getSubcommands().containsKey(name)) {
-            throw new IllegalArgumentException("Invalid scheduled command: " + name);
-        }
-        var arguments = new String[args.length + 2];
-        arguments[0] = "--no-interaction";
-        arguments[1] = name;
-        System.arraycopy(args, 0, arguments, 2, args.length);
-        var nonInteractive = new Prompts(null, root.getErr());
-        int status = run(arguments, environment, nonInteractive, root.getOut(), root.getErr());
-        if (status != CommandLine.ExitCode.OK) {
-            throw new IllegalStateException(name + " exited with status " + status);
-        }
-    }
-
-    void dispatchScheduledJob(String type, String payload, int attempts, Duration backoff)
-            throws InterruptedException {
-        withQueue((queue, database) -> {
-            queue.dispatch(type, payload, attempts, backoff);
-            return CommandLine.ExitCode.OK;
-        });
     }
 
     @Command(name = "queue:work", description = "Process jobs from the configured queue.")
@@ -324,6 +279,51 @@ public final class Main implements Callable<Integer> {
             @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
             String name) throws IOException {
         generate(SourceGenerator.Kind.TEST, name);
+    }
+
+    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err) {
+        return run(args, environment, prompts, out, err, Main::configureSchedule);
+    }
+
+    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err,
+                   BiConsumer<Main, Scheduler> schedules) {
+        var commandLine = new CommandLine(new Main(environment, prompts, schedules))
+                .setExpandAtFiles(false)
+                .setOut(out)
+                .setErr(err)
+                .setExecutionExceptionHandler((exception, command, result) -> {
+                    command.getErr().println("Error: " + exception.getMessage());
+                    return CommandLine.ExitCode.SOFTWARE;
+                });
+        return commandLine.execute(args);
+    }
+
+    void configureSchedule(Scheduler scheduler) {
+        // Register this application's cron schedules here. See the application guide for examples.
+    }
+
+    void runScheduledCommand(String name, String... args) {
+        var root = command.commandLine();
+        if (name.equals("schedule:run") || !root.getSubcommands().containsKey(name)) {
+            throw new IllegalArgumentException("Invalid scheduled command: " + name);
+        }
+        var arguments = new String[args.length + 2];
+        arguments[0] = "--no-interaction";
+        arguments[1] = name;
+        System.arraycopy(args, 0, arguments, 2, args.length);
+        var nonInteractive = new Prompts(null, root.getErr());
+        int status = run(arguments, environment, nonInteractive, root.getOut(), root.getErr());
+        if (status != CommandLine.ExitCode.OK) {
+            throw new IllegalStateException(name + " exited with status " + status);
+        }
+    }
+
+    void dispatchScheduledJob(String type, String payload, int attempts, Duration backoff)
+            throws InterruptedException {
+        withQueue((queue, database) -> {
+            queue.dispatch(type, payload, attempts, backoff);
+            return CommandLine.ExitCode.OK;
+        });
     }
 
     private int runDue(Scheduler scheduler, CacheStore cache) throws InterruptedException {
