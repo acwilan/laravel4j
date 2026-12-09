@@ -19,7 +19,6 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class Application implements AutoCloseable {
-    private static final System.Logger LOG = System.getLogger(Application.class.getName());
     private final Server server;
     private final ServerConnector connector;
     private final List<ServiceProvider> providers;
@@ -36,7 +35,12 @@ public final class Application implements AutoCloseable {
     }
 
     public static Application start(String host, int port, Router router, SessionStore store) throws Exception {
-        return start(host, port, router, List.of(), store);
+        return start(host, port, router, store, ErrorHandling.defaults());
+    }
+
+    public static Application start(String host, int port, Router router, SessionStore store, ErrorHandling errors)
+            throws Exception {
+        return start(host, port, router, List.of(), store, errors);
     }
 
     /** Registers every provider, then boots every provider, in list order. */
@@ -46,6 +50,11 @@ public final class Application implements AutoCloseable {
 
     public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store)
             throws Exception {
+        return start(host, port, providers, store, ErrorHandling.defaults());
+    }
+
+    public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store,
+                                    ErrorHandling errors) throws Exception {
         List<ServiceProvider> configured = List.copyOf(providers);
         List<ServiceProvider> registered = new ArrayList<>();
         try {
@@ -58,47 +67,10 @@ public final class Application implements AutoCloseable {
             for (ServiceProvider provider : configured) {
                 provider.boot(router);
             }
-            return start(host, port, router, configured, store);
+            return start(host, port, router, configured, store, errors);
         } catch (Exception | Error failure) {
             closeProviders(registered, failure);
             throw failure;
-        }
-    }
-
-    private static Application start(String host, int port, Router router, List<ServiceProvider> providers, SessionStore store)
-            throws Exception {
-        var threads = new QueuedThreadPool();
-        threads.setVirtualThreadsExecutor(new VirtualThreadPool());
-        var server = new Server(threads);
-        server.setStopTimeout(5_000);
-
-        var connector = new ServerConnector(server);
-        connector.setHost(host);
-        connector.setPort(port);
-        server.addConnector(connector);
-
-        var context = new ServletContextHandler("/", ServletContextHandler.SESSIONS);
-        var sessions = context.getSessionHandler();
-        store.configure(sessions);
-        sessions.setSessionTrackingModes(Set.of(SessionTrackingMode.COOKIE));
-        sessions.setHttpOnly(true);
-        sessions.setSameSite(HttpCookie.SameSite.LAX);
-        sessions.setMaxInactiveInterval(30 * 60);
-        context.addServlet(new ServletHolder(new DispatchServlet(router.dispatcher())), "/*");
-        server.setHandler(context);
-
-        try {
-            server.start();
-            return new Application(server, connector, providers);
-        } catch (Exception | Error exception) {
-            try {
-                server.stop();
-            } catch (Exception | Error stopFailure) {
-                if (exception != stopFailure) {
-                    exception.addSuppressed(stopFailure);
-                }
-            }
-            throw exception;
         }
     }
 
@@ -132,6 +104,44 @@ public final class Application implements AutoCloseable {
         }
     }
 
+    private static Application start(String host, int port, Router router, List<ServiceProvider> providers,
+                                     SessionStore store, ErrorHandling errors)
+            throws Exception {
+        var threads = new QueuedThreadPool();
+        threads.setVirtualThreadsExecutor(new VirtualThreadPool());
+        var server = new Server(threads);
+        server.setStopTimeout(5_000);
+
+        var connector = new ServerConnector(server);
+        connector.setHost(host);
+        connector.setPort(port);
+        server.addConnector(connector);
+
+        var context = new ServletContextHandler("/", ServletContextHandler.SESSIONS);
+        var sessions = context.getSessionHandler();
+        store.configure(sessions);
+        sessions.setSessionTrackingModes(Set.of(SessionTrackingMode.COOKIE));
+        sessions.setHttpOnly(true);
+        sessions.setSameSite(HttpCookie.SameSite.LAX);
+        sessions.setMaxInactiveInterval(30 * 60);
+        context.addServlet(new ServletHolder(new DispatchServlet(router.dispatcher(), errors)), "/*");
+        server.setHandler(context);
+
+        try {
+            server.start();
+            return new Application(server, connector, providers);
+        } catch (Exception | Error exception) {
+            try {
+                server.stop();
+            } catch (Exception | Error stopFailure) {
+                if (exception != stopFailure) {
+                    exception.addSuppressed(stopFailure);
+                }
+            }
+            throw exception;
+        }
+    }
+
     private static Throwable closeProviders(List<ServiceProvider> providers, Throwable failure) {
         for (ServiceProvider provider : providers.reversed()) {
             try {
@@ -150,8 +160,11 @@ public final class Application implements AutoCloseable {
     private static final class DispatchServlet extends HttpServlet {
         private final Router.Dispatch dispatcher;
 
-        private DispatchServlet(Router.Dispatch dispatcher) {
+        private final ErrorHandling errors;
+
+        private DispatchServlet(Router.Dispatch dispatcher, ErrorHandling errors) {
             this.dispatcher = dispatcher;
+            this.errors = Objects.requireNonNull(errors);
         }
 
         @Override
@@ -165,9 +178,7 @@ public final class Application implements AutoCloseable {
             } catch (HttpException exception) {
                 response = Response.text(exception.status(), exception.getMessage());
             } catch (Exception exception) {
-                LOG.log(System.Logger.Level.ERROR,
-                        "Unhandled exception for " + request.getMethod() + " " + request.getRequestURI(), exception);
-                response = Response.text(500, "Internal Server Error");
+                response = errors.handleUnexpected(request.getMethod(), exception);
             }
 
             servletResponse.setStatus(response.status());

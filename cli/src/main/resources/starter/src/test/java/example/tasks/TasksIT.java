@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
+import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
 import org.flywaydb.core.Flyway;
 import org.jooq.Query;
 import org.jooq.SQLDialect;
@@ -13,6 +14,8 @@ import org.jooq.impl.CallbackExecuteListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,6 +24,7 @@ import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -71,6 +75,48 @@ final class TasksIT {
             // Then
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).isEqualTo("Hello from the greeting extension.");
+        }
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void packagedWebAndWorkerStopIndependently() throws Exception {
+        // Given
+        var settings = database.settings();
+        var workerLog = logs.resolve("independent-worker.log");
+        var command = new ProcessBuilder(java(), "-jar", jar(), "queue:work", "--poll-ms", "25");
+        command.environment().put("QUEUE_BACKEND", "postgres");
+        command.environment().put("DB_URL", settings.jdbcUrl());
+        try (var db = new Database(settings, 1); var web = start("independent-web")) {
+            var taskId = UUID.randomUUID();
+            db.sql().execute("INSERT INTO tasks (id, title, completed) VALUES (?, 'Queued task', false)", taskId);
+            var queue = new PostgresQueue(db.sql());
+            var worker = command.redirectErrorStream(true).redirectOutput(workerLog.toFile()).start();
+            try {
+                assertThat(web.visit("/health/ready").statusCode()).isEqualTo(200);
+
+                // When
+                assertThat(web.process.toHandle().destroy()).isTrue();
+                assertThat(web.process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                var jobId = queue.dispatch("task.complete", taskId.toString(), 1, Duration.ZERO);
+                var deadline = Instant.now().plusSeconds(20);
+                while (worker.isAlive() && Instant.now().isBefore(deadline)
+                        && db.sql().fetchOne("SELECT id FROM laravel4j_jobs WHERE id = ?", jobId) != null) {
+                    Thread.sleep(50);
+                }
+                try (var restartedWeb = start("restarted-web")) {
+                    assertThat(worker.toHandle().destroy()).withFailMessage(() -> read(workerLog)).isTrue();
+                    assertThat(worker.waitFor(10, TimeUnit.SECONDS)).isTrue();
+
+                    // Then
+                    assertThat(db.sql().fetchSingle("SELECT completed FROM tasks WHERE id = ?", taskId)
+                            .get("completed", Boolean.class)).withFailMessage(() -> read(workerLog)).isTrue();
+                    assertThat(restartedWeb.visit("/health/live").statusCode()).isEqualTo(200);
+                    assertThat(restartedWeb.visit("/health/ready").statusCode()).isEqualTo(200);
+                }
+            } finally {
+                stop(worker);
+            }
         }
     }
 

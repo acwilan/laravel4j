@@ -1051,3 +1051,33 @@ another caller can acquire the lock while the original caller is still running.
 The token authorizes release and cannot fence writes to another system. Store
 failures propagate to callers. For the PHP reference, see
 [Laravel Cache](https://laravel.com/php/docs/13.x/cache).
+
+## Configure HTTP errors and health probes
+
+Use `ErrorHandling.defaults()` for a generic plain-text 500 and structured
+failure reporting through `System.Logger`. The default JSON log message
+includes the event, HTTP method, exception type, and source location. It omits
+request paths, credentials, and exception messages.
+
+Pass an explicit `ErrorHandling` to `Application.start` when you need your own
+reporter or a public error page. The reporter receives the HTTP method and
+exception. The response supplier receives no exception and must return a 5xx
+response. Both callbacks can run concurrently. A failing reporter falls back
+to the default log, and a failing or invalid renderer falls back to the
+generic 500. Validation and explicit HTTP exceptions keep their existing
+response behavior.
+
+```java
+var errors = new ErrorHandling(
+        failure -> reporter.report(failure.exception()),
+        () -> Response.json(500, Map.of("message", "Internal Server Error")));
+var app = Application.start(host, port, providers, SessionStore.inMemory(), errors);
+```
+
+Mount probes with `Health.mount(router, "/health/live", "/health/ready", check)`.
+Supply a readiness check for dependencies required to serve traffic. Liveness
+returns 200 independently of that check. Readiness returns 200 when it passes
+or 503 when it returns false or throws. Set timeouts on dependency operations
+and configure the probe timeout to allow for those operations. See the
+[starter deployment guide](../cli/src/main/resources/starter/README.md#deploy-the-packaged-app)
+for packaged web and worker commands.

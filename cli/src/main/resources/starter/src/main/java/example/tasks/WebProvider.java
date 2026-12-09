@@ -1,6 +1,7 @@
 package example.tasks;
 
 import io.github.acwilan.laravel4j.core.Authorization;
+import io.github.acwilan.laravel4j.core.Health;
 import io.github.acwilan.laravel4j.core.Router;
 import io.github.acwilan.laravel4j.core.SessionAuth.User;
 import io.github.acwilan.laravel4j.core.ServiceProvider;
@@ -32,6 +33,7 @@ final class WebProvider implements ServiceProvider {
 
     @Override
     public void boot(Router router) {
+        Health.mount(router, "/health/live", "/health/ready", database::isReady);
         assets.mount(router);
         var inertia = new Inertia(assets, "Tasks");
         var authorization = new Authorization<User, TaskPolicy.Ability>();

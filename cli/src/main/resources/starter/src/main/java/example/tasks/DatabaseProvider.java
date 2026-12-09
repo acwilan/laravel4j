@@ -7,6 +7,8 @@ import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import org.jooq.SQLDialect;
 
+import java.sql.SQLException;
+
 final class DatabaseProvider implements ServiceProvider {
     private final DatabaseSettings settings;
     private final int poolSize;
@@ -30,6 +32,12 @@ final class DatabaseProvider implements ServiceProvider {
     public void close() {
         if (database != null) {
             database.close();
+        }
+    }
+
+    boolean isReady() throws SQLException {
+        try (var connection = database.dataSource().getConnection()) {
+            return connection.isValid(2);
         }
     }
 
