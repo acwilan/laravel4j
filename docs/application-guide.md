@@ -1011,6 +1011,51 @@ sign-in and refresh its CSRF token. Create a second client for a separate
 browser session. For validation, assert the redirect, visit the form, and call
 `assertValidationError(form, "title", "Enter a title.")` on that response.
 
+## Rate-limit routes and accounts
+
+Attach a policy from `io.github.acwilan.laravel4j.core.RateLimiter` as route
+group middleware. A route policy shares one quota across all requests to the
+group. An account policy gives each authenticated account its own quota. Use
+distinct policy names for independent quotas.
+
+```java
+var limiter = new RateLimiter(cache);
+
+router.group("/exports", limiter.route("exports", 100, Duration.ofMinutes(1)),
+        exports -> exports.post("/", exportController::create));
+
+router.group("/reports", auth, authenticated ->
+        authenticated.group("/", limiter.account("reports", 20, Duration.ofMinutes(1),
+                        request -> request.session().get("accountId", String.class).orElseThrow()),
+                reports -> reports.get("/", reportController::index)));
+```
+
+In this example, the application's `auth` middleware verifies the account
+before the limiter reads its stable ID from the session. Supply the ID from
+trusted authentication state. The limiter hashes policy names and account IDs
+in cache keys. A missing or blank account key fails the request.
+
+The quota counts attempts before the handler runs. Windows align to Unix time
+in whole seconds. For example, a one-minute window resets on the minute. A
+rejected request returns HTTP 429 without invoking the handler. Responses
+include `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A rejection also
+includes `Retry-After` in whole seconds and `X-RateLimit-Reset` as a Unix
+timestamp in seconds. When policies are nested, the outer policy counts the
+attempt first. The response reports the blocking policy or, if all policies
+admit the request, the innermost policy.
+
+Use one `MemoryCacheStore` for a single process or a
+`RedisCacheStore` or `PostgresCacheStore` for a shared quota. Configure the
+same store namespace, policy names, quotas, and windows on every instance and
+keep instance clocks synchronized. Custom stores need an atomic implementation
+of `CacheStore.increment` to support rate limiting. The default implementation
+throws `UnsupportedOperationException`, which propagates to the application's
+error handler. Cache eviction or data loss can reset a quota early. Apply the
+cleanup guidance below to expired entries.
+
+See [Laravel rate limiting](https://laravel.com/php/docs/13.x/rate-limiting)
+and [route middleware](https://laravel.com/php/docs/13.x/routing#rate-limiting).
+
 ## Cache values and coordinate work
 
 Inject an `io.github.acwilan.laravel4j.core.cache.CacheStore` into code that

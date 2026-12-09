@@ -78,6 +78,25 @@ public final class PostgresCacheStore implements CacheStore {
                 """, namespace, Objects.requireNonNull(name), Objects.requireNonNull(owner)) == 1;
     }
 
+    @Override
+    public long increment(String key, Duration ttl, int ceiling) {
+        long millis = CacheStore.ttlMillis(ttl);
+        if (ceiling < 1) {
+            throw new IllegalArgumentException("Counter ceiling must be positive.");
+        }
+        return sql.fetchSingle("""
+                INSERT INTO laravel4j_cache (namespace, cache_key, value, expires_at)
+                VALUES (?, ?, '1', clock_timestamp() + (? * INTERVAL '1 millisecond'))
+                ON CONFLICT (namespace, cache_key) DO UPDATE
+                SET value = CASE WHEN laravel4j_cache.expires_at <= statement_timestamp() THEN '1'
+                                 ELSE LEAST(laravel4j_cache.value::bigint + 1, ?)::text END,
+                    expires_at = CASE WHEN laravel4j_cache.expires_at <= statement_timestamp()
+                                      THEN clock_timestamp() + (? * INTERVAL '1 millisecond')
+                                      ELSE laravel4j_cache.expires_at END
+                RETURNING value
+                """, namespace, Objects.requireNonNull(key), millis, ceiling, millis).get("value", Long.class);
+    }
+
     private void write(String key, String value, Long millis) {
         sql.execute("""
                 INSERT INTO laravel4j_cache (namespace, cache_key, value, expires_at)

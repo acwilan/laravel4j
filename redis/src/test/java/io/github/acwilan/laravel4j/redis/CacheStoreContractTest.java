@@ -1,5 +1,10 @@
 package io.github.acwilan.laravel4j.redis;
 
+import io.github.acwilan.laravel4j.core.Application;
+import io.github.acwilan.laravel4j.core.Middleware;
+import io.github.acwilan.laravel4j.core.RateLimiter;
+import io.github.acwilan.laravel4j.core.Response;
+import io.github.acwilan.laravel4j.core.Router;
 import io.github.acwilan.laravel4j.core.cache.CacheStore;
 import io.github.acwilan.laravel4j.core.cache.MemoryCacheStore;
 import io.github.acwilan.laravel4j.core.scheduling.Scheduler;
@@ -16,6 +21,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -101,6 +109,79 @@ class CacheStoreContractTest {
     }
 
     abstract static class Contract {
+        @Test
+        void enforcesTheSameRouteQuotaAcrossConcurrentAppInstancesAndResetsAtTheBoundary() throws Exception {
+            try (var stores = stores(); var client = HttpClient.newHttpClient()) {
+                // Given
+                var beforeReset = Clock.fixed(Instant.ofEpochSecond(119), ZoneOffset.UTC);
+                var afterReset = Clock.offset(beforeReset, Duration.ofSeconds(1));
+                Duration minute = Duration.ofMinutes(1);
+                try (var first = start(new RateLimiter(stores.first(), beforeReset).route("reports", 1, minute));
+                     var second = start(new RateLimiter(stores.second(), beforeReset).route("reports", 1, minute));
+                     var reset = start(new RateLimiter(stores.second(), afterReset).route("reports", 1, minute))) {
+                    // When
+                    var responses = race(() -> send(client, first, "one"), () -> send(client, second, "two"));
+                    var nextWindow = send(client, reset, "one");
+
+                    // Then
+                    assertThat(List.of(responses.first().statusCode(), responses.second().statusCode()))
+                            .containsExactlyInAnyOrder(200, 429);
+                    var rejected = responses.first().statusCode() == 429 ? responses.first() : responses.second();
+                    var accepted = responses.first().statusCode() == 200 ? responses.first() : responses.second();
+                    assertThat(rejected.body()).isEqualTo("Too Many Requests");
+                    assertThat(rejected.headers().firstValue("Retry-After")).contains("1");
+                    assertThat(rejected.headers().firstValue("X-RateLimit-Reset")).contains("120");
+                    assertThat(rejected.headers().firstValue("X-RateLimit-Limit")).contains("1");
+                    assertThat(rejected.headers().firstValue("X-RateLimit-Remaining")).contains("0");
+                    assertThat(accepted.headers().firstValue("X-RateLimit-Limit")).contains("1");
+                    assertThat(accepted.headers().firstValue("X-RateLimit-Remaining")).contains("0");
+                    assertThat(accepted.headers().firstValue("Retry-After")).isEmpty();
+                    assertThat(nextWindow.statusCode()).isEqualTo(200);
+                }
+            }
+        }
+
+        @Test
+        void accountsHaveIndependentQuotasAcrossAppInstances() throws Exception {
+            try (var stores = stores(); var client = HttpClient.newHttpClient()) {
+                // Given the test header stands in for an authenticated account
+                var clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+                try (var first = start(new RateLimiter(stores.first(), clock)
+                             .account("reports", 2, TTL, request -> request.header("Test-Account").orElseThrow()));
+                     var second = start(new RateLimiter(stores.second(), clock)
+                             .account("reports", 2, TTL, request -> request.header("Test-Account").orElseThrow()))) {
+                    // When
+                    var initial = send(client, first, "one");
+                    var secondHit = send(client, second, "one");
+                    var rejected = send(client, first, "one");
+                    var otherAccount = send(client, second, "two");
+
+                    // Then
+                    assertThat(initial.headers().firstValue("X-RateLimit-Remaining")).contains("1");
+                    assertThat(secondHit.statusCode()).isEqualTo(200);
+                    assertThat(secondHit.headers().firstValue("X-RateLimit-Remaining")).contains("0");
+                    assertThat(rejected.statusCode()).isEqualTo(429);
+                    assertThat(otherAccount.statusCode()).isEqualTo(200);
+                    assertThat(otherAccount.headers().firstValue("X-RateLimit-Remaining")).contains("1");
+                }
+            }
+        }
+
+        @Test
+        void aLiveCounterKeepsItsOriginalExpiry() throws Exception {
+            try (var stores = stores()) {
+                // Given
+                stores.first().increment("counter", Duration.ofSeconds(1), 2);
+
+                // When
+                stores.second().increment("counter", TTL, 2);
+
+                // Then
+                await().untilAsserted(() -> assertThat(stores.second().get("counter")).isEmpty());
+                assertThat(stores.second().increment("counter", SHORT_TTL, 2)).isEqualTo(1);
+            }
+        }
+
         @Test
         void protectsTheOccurrenceAndSkipsTheNextMinuteWhileTheTaskIsRunning() throws Exception {
             try (var stores = stores(); var executor = Executors.newSingleThreadExecutor()) {
@@ -263,6 +344,19 @@ class CacheStoreContractTest {
         }
 
         abstract Stores stores();
+
+        private static Application start(Middleware limiter) throws Exception {
+            var router = new Router();
+            router.group("/reports", limiter, reports -> reports.get("/", request -> Response.text(200, "report")));
+            return Application.start("127.0.0.1", 0, router);
+        }
+
+        private static HttpResponse<String> send(HttpClient client, Application app, String account) throws Exception {
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + "/reports"))
+                    .header("Test-Account", account)
+                    .build();
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
 
         private static <T> Pair<T> race(Callable<T> first, Callable<T> second) throws Exception {
             var ready = new CountDownLatch(2);

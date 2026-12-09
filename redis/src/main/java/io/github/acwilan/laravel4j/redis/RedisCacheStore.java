@@ -21,6 +21,18 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
             return 0
             """;
 
+    private static final String INCREMENT = """
+            local count = redis.call('GET', KEYS[1])
+            if not count then
+                redis.call('SET', KEYS[1], '1', 'PX', ARGV[1])
+                return 1
+            end
+            if tonumber(count) >= tonumber(ARGV[2]) then
+                return tonumber(count)
+            end
+            return redis.call('INCR', KEYS[1])
+            """;
+
     private final JedisPooled client;
     private final String prefix;
 
@@ -68,6 +80,16 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
     @Override
     public boolean releaseLock(String name, UUID owner) {
         return Long.valueOf(1).equals(client.eval(RELEASE_LOCK, List.of(lockKey(name)), List.of(owner.toString())));
+    }
+
+    @Override
+    public long increment(String key, Duration ttl, int ceiling) {
+        long millis = CacheStore.ttlMillis(ttl);
+        if (ceiling < 1) {
+            throw new IllegalArgumentException("Counter ceiling must be positive.");
+        }
+        return (long) client.eval(INCREMENT, List.of(valueKey(key)),
+                List.of(Long.toString(millis), Integer.toString(ceiling)));
     }
 
     @Override
