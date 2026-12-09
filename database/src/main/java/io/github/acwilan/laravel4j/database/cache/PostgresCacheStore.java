@@ -1,7 +1,6 @@
 package io.github.acwilan.laravel4j.database.cache;
 
 import io.github.acwilan.laravel4j.core.cache.CacheStore;
-import io.github.acwilan.laravel4j.core.cache.CounterCacheStore;
 import org.jooq.DSLContext;
 
 import java.time.Duration;
@@ -10,7 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** A shared cache backed by application-managed PostgreSQL tables. */
-public final class PostgresCacheStore implements CounterCacheStore {
+public final class PostgresCacheStore implements CacheStore {
     private final DSLContext sql;
     private final String namespace;
 

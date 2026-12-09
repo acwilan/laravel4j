@@ -1,6 +1,6 @@
 package io.github.acwilan.laravel4j.core;
 
-import io.github.acwilan.laravel4j.core.cache.CounterCacheStore;
+import io.github.acwilan.laravel4j.core.cache.CacheStore;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -13,14 +13,14 @@ import java.util.function.Function;
 
 /** Builds fixed-window middleware backed by a shared or local cache. */
 public final class RateLimiter {
-    private final CounterCacheStore store;
+    private final CacheStore store;
     private final Clock clock;
 
-    public RateLimiter(CounterCacheStore store) {
+    public RateLimiter(CacheStore store) {
         this(store, Clock.systemUTC());
     }
 
-    public RateLimiter(CounterCacheStore store, Clock clock) {
+    public RateLimiter(CacheStore store, Clock clock) {
         this.store = Objects.requireNonNull(store);
         this.clock = Objects.requireNonNull(clock);
     }

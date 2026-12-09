@@ -1047,7 +1047,9 @@ admit the request, the innermost policy.
 Use one `MemoryCacheStore` for a single process or a
 `RedisCacheStore` or `PostgresCacheStore` for a shared quota. Configure the
 same store namespace, policy names, quotas, and windows on every instance and
-keep instance clocks synchronized. A store error propagates to the application's
+keep instance clocks synchronized. Custom stores need an atomic implementation
+of `CacheStore.increment` to support rate limiting. The default implementation
+throws `UnsupportedOperationException`, which propagates to the application's
 error handler. Cache eviction or data loss can reset a quota early. Apply the
 cleanup guidance below to expired entries.
 

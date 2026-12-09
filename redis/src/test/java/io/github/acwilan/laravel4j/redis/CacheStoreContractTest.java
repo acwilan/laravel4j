@@ -5,7 +5,7 @@ import io.github.acwilan.laravel4j.core.Middleware;
 import io.github.acwilan.laravel4j.core.RateLimiter;
 import io.github.acwilan.laravel4j.core.Response;
 import io.github.acwilan.laravel4j.core.Router;
-import io.github.acwilan.laravel4j.core.cache.CounterCacheStore;
+import io.github.acwilan.laravel4j.core.cache.CacheStore;
 import io.github.acwilan.laravel4j.core.cache.MemoryCacheStore;
 import io.github.acwilan.laravel4j.core.scheduling.Scheduler;
 import io.github.acwilan.laravel4j.database.Database;
@@ -378,7 +378,7 @@ class CacheStoreContractTest {
 
     private record Pair<T>(T first, T second) {}
 
-    private record Stores(CounterCacheStore first, CounterCacheStore second) implements AutoCloseable {
+    private record Stores(CacheStore first, CacheStore second) implements AutoCloseable {
         @Override
         public void close() {
             if (first instanceof RedisCacheStore redisFirst && second instanceof RedisCacheStore redisSecond) {

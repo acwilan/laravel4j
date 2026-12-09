@@ -2,7 +2,6 @@ package io.github.acwilan.laravel4j.redis;
 
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.core.cache.CacheStore;
-import io.github.acwilan.laravel4j.core.cache.CounterCacheStore;
 import redis.clients.jedis.JedisPooled;
 import redis.clients.jedis.params.SetParams;
 
@@ -14,7 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** A shared cache backed by a standalone Redis server. */
-public final class RedisCacheStore implements CounterCacheStore, AutoCloseable {
+public final class RedisCacheStore implements CacheStore, AutoCloseable {
     private static final String RELEASE_LOCK = """
             if redis.call('GET', KEYS[1]) == ARGV[1] then
                 return redis.call('DEL', KEYS[1])

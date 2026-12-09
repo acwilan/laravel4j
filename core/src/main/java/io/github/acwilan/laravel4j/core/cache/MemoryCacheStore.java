@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A thread-safe cache and lease store scoped to one instance. */
-public final class MemoryCacheStore implements CounterCacheStore {
+public final class MemoryCacheStore implements CacheStore {
     private final ConcurrentHashMap<String, Entry<String>> values = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Entry<UUID>> locks = new ConcurrentHashMap<>();
 

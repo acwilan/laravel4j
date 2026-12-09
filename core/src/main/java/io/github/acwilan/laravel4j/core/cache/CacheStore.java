@@ -29,6 +29,17 @@ public interface CacheStore {
     /** Releases a live lease only if its token matches. */
     boolean releaseLock(String name, UUID owner);
 
+    /**
+     * Atomically counts a hit, starting a missing or expired counter at one. Live
+     * counters retain their original expiry and stop increasing at the ceiling.
+     * Reserve the key for counter operations and use the same ceiling across callers.
+     *
+     * @throws UnsupportedOperationException if the store does not support counters
+     */
+    default long increment(String key, Duration ttl, int ceiling) {
+        throw new UnsupportedOperationException("This cache store does not support atomic counters.");
+    }
+
     static long ttlMillis(Duration ttl) {
         long millis = ttl.toMillis();
         if (millis < 1) {
