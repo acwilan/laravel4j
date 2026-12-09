@@ -51,6 +51,43 @@ npm run test:browser
 The launcher generates new apps. To adopt a change from a later starter, generate
 a scratch app with the new launcher and compare the relevant files with your app.
 
+## Concurrent tasks and child processes
+
+Use `io.github.acwilan.laravel4j.core.Concurrency` for independent application
+tasks. The parallelism limit applies to one call, and the timeout covers the
+whole batch. Results follow the input order, and each task sees the caller's
+`ExecutionContext`.
+
+```java
+List<Callable<String>> tasks = List.of(() -> loadProfile(), () -> loadSettings());
+List<String> results = Concurrency.run(tasks, 2, Duration.ofSeconds(5));
+```
+
+A task failure surfaces as an `ExecutionException` with the original cause.
+A batch timeout throws `TimeoutException`. Failure, timeout, and caller
+interruption cancel unfinished tasks. Tasks should respond to interruption and
+release resources in `finally` blocks. A cancelled batch can return before
+those blocks finish.
+
+Use `io.github.acwilan.laravel4j.core.Processes` to run an external program.
+Pass the executable and each argument as separate strings. The child receives
+closed stdin and inherits the application's environment and working directory.
+
+```java
+var result = Processes.run(List.of("git", "status", "--short"), Duration.ofSeconds(5));
+if (result.successful()) {
+    System.out.print(result.stdout());
+} else {
+    System.err.println("Exit code " + result.exitCode() + " " + result.stderr());
+}
+```
+
+The result includes the exit code even when it is nonzero. Standard output and
+standard error are captured separately in temporary files and read as UTF-8
+strings. Use this helper for commands with manageable output. A timeout or
+caller interruption forcibly stops the directly launched child and waits for
+its exit. Commands that launch their own subprocesses manage those descendants.
+
 ## Sessions
 
 Applications use in-memory sessions by default. Sessions track clients by an

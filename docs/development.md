@@ -31,6 +31,10 @@ Run `./mvnw -pl core -am test` for core changes or
 `./mvnw -pl inertia -am test` for adapter changes. Both modules exercise HTTP
 against embedded Jetty on an available local port.
 
+`ConcurrencyTest` exercises bounded virtual-thread batches and cancellation.
+`ProcessesTest` launches a Java subprocess to verify argument handling, output,
+exit status, timeouts, and cleanup. Those tests use the same JDK as Maven.
+
 To run the two-instance session tests, point `SESSION_TEST_DB_URL` at a
 dedicated PostgreSQL 18 test database, set `DB_USER` and `DB_PASSWORD`, and
 run `./mvnw -pl inertia -am test`. The suite creates Jetty's session table and
