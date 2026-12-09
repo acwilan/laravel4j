@@ -2,6 +2,7 @@ package io.github.acwilan.laravel4j.redis;
 
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.core.cache.CacheStore;
+import io.github.acwilan.laravel4j.core.cache.CounterCacheStore;
 import redis.clients.jedis.JedisPooled;
 import redis.clients.jedis.params.SetParams;
 
@@ -13,12 +14,24 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** A shared cache backed by a standalone Redis server. */
-public final class RedisCacheStore implements CacheStore, AutoCloseable {
+public final class RedisCacheStore implements CounterCacheStore, AutoCloseable {
     private static final String RELEASE_LOCK = """
             if redis.call('GET', KEYS[1]) == ARGV[1] then
                 return redis.call('DEL', KEYS[1])
             end
             return 0
+            """;
+
+    private static final String INCREMENT = """
+            local count = redis.call('GET', KEYS[1])
+            if not count then
+                redis.call('SET', KEYS[1], '1', 'PX', ARGV[1])
+                return 1
+            end
+            if tonumber(count) >= tonumber(ARGV[2]) then
+                return tonumber(count)
+            end
+            return redis.call('INCR', KEYS[1])
             """;
 
     private final JedisPooled client;
@@ -68,6 +81,16 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
     @Override
     public boolean releaseLock(String name, UUID owner) {
         return Long.valueOf(1).equals(client.eval(RELEASE_LOCK, List.of(lockKey(name)), List.of(owner.toString())));
+    }
+
+    @Override
+    public long increment(String key, Duration ttl, int ceiling) {
+        long millis = CacheStore.ttlMillis(ttl);
+        if (ceiling < 1) {
+            throw new IllegalArgumentException("Counter ceiling must be positive.");
+        }
+        return (long) client.eval(INCREMENT, List.of(valueKey(key)),
+                List.of(Long.toString(millis), Integer.toString(ceiling)));
     }
 
     @Override

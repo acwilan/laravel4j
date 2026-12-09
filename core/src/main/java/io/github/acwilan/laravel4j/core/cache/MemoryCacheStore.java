@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A thread-safe cache and lease store scoped to one instance. */
-public final class MemoryCacheStore implements CacheStore {
+public final class MemoryCacheStore implements CounterCacheStore {
     private final ConcurrentHashMap<String, Entry<String>> values = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Entry<UUID>> locks = new ConcurrentHashMap<>();
 
@@ -66,6 +66,21 @@ public final class MemoryCacheStore implements CacheStore {
             return entry;
         });
         return released.get();
+    }
+
+    @Override
+    public long increment(String key, Duration ttl, int ceiling) {
+        long millis = CacheStore.ttlMillis(ttl);
+        if (ceiling < 1) {
+            throw new IllegalArgumentException("Counter ceiling must be positive.");
+        }
+        return Long.parseLong(values.compute(key, (ignored, current) -> {
+            if (current == null || current.expired()) {
+                return expiring("1", millis);
+            }
+            long count = Math.min((long) ceiling, Long.parseLong(current.value()) + 1);
+            return new Entry<>(Long.toString(count), current.start(), current.ttlNanos());
+        }).value());
     }
 
     /** Removes expired entries and leases, including keys that are no longer accessed. */
