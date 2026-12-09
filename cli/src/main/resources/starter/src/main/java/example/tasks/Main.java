@@ -3,12 +3,16 @@ package example.tasks;
 import example.tasks.extension.GreetingProvider;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
+import io.github.acwilan.laravel4j.core.cache.CacheStore;
+import io.github.acwilan.laravel4j.core.scheduling.Scheduler;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
+import io.github.acwilan.laravel4j.database.cache.PostgresCacheStore;
 import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
 import io.github.acwilan.laravel4j.database.queue.QueueBackend;
 import io.github.acwilan.laravel4j.database.queue.QueueWorker;
 import io.github.acwilan.laravel4j.database.queue.SqsQueue;
+import io.github.acwilan.laravel4j.redis.RedisCacheStore;
 import io.github.acwilan.laravel4j.redis.RedisQueue;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
@@ -30,6 +34,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -37,12 +42,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 @Command(name = "java -jar <app>.jar", description = "Run the Tasks application.")
 public final class Main implements Callable<Integer> {
     private final Environment environment;
     private final Prompts prompts;
+    private final BiConsumer<Main, Scheduler> schedules;
 
     @Option(names = {"-n", "--no-interaction"}, scope = ScopeType.INHERIT,
             description = "Require all inputs on the command line.")
@@ -55,9 +62,10 @@ public final class Main implements Callable<Integer> {
     @Spec
     private CommandSpec command;
 
-    private Main(Environment environment, Prompts prompts) {
+    private Main(Environment environment, Prompts prompts, BiConsumer<Main, Scheduler> schedules) {
         this.environment = environment;
         this.prompts = prompts;
+        this.schedules = schedules;
     }
 
     public static void main(String[] args) {
@@ -76,18 +84,6 @@ public final class Main implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         return serveCommand(null, null);
-    }
-
-    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err) {
-        var commandLine = new CommandLine(new Main(environment, prompts))
-                .setExpandAtFiles(false)
-                .setOut(out)
-                .setErr(err)
-                .setExecutionExceptionHandler((exception, command, result) -> {
-                    command.getErr().println("Error: " + exception.getMessage());
-                    return CommandLine.ExitCode.SOFTWARE;
-                });
-        return commandLine.execute(args);
     }
 
     @Command(name = "help", description = "Show help for an application command.")
@@ -132,6 +128,31 @@ public final class Main implements Callable<Integer> {
     int migrationValidation() {
         return validateMigrations(flyway().createSchemas(false).ignoreMigrationPatterns("*:pending").load())
                 ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
+    }
+
+    @Command(name = "schedule:run", description = "Run scheduled commands and dispatch jobs due this minute.")
+    int runSchedule() throws InterruptedException {
+        var scheduler = new Scheduler(Clock.systemUTC());
+        schedules.accept(this, scheduler);
+        if (!scheduler.requiresSharedCache()) {
+            return runDue(scheduler, null);
+        }
+
+        String backend = environment.getOrDefault("SCHEDULE_CACHE_BACKEND", "postgres", Function.identity());
+        String namespace = environment.getOrDefault("SCHEDULE_CACHE_NAMESPACE", "default", Function.identity());
+        return switch (backend) {
+            case "postgres" -> {
+                try (var database = queueDatabase()) {
+                    yield runDue(scheduler, new PostgresCacheStore(database.sql(), namespace));
+                }
+            }
+            case "redis" -> {
+                try (var cache = RedisCacheStore.from(environment, namespace)) {
+                    yield runDue(scheduler, cache);
+                }
+            }
+            default -> throw invalid("SCHEDULE_CACHE_BACKEND must be postgres or redis.");
+        };
     }
 
     @Command(name = "queue:work", description = "Process jobs from the configured queue.")
@@ -258,6 +279,60 @@ public final class Main implements Callable<Integer> {
             @Parameters(index = "0", paramLabel = "NAME", description = "Simple or qualified Java class name.")
             String name) throws IOException {
         generate(SourceGenerator.Kind.TEST, name);
+    }
+
+    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err) {
+        return run(args, environment, prompts, out, err, Main::configureSchedule);
+    }
+
+    static int run(String[] args, Environment environment, Prompts prompts, PrintWriter out, PrintWriter err,
+                   BiConsumer<Main, Scheduler> schedules) {
+        var commandLine = new CommandLine(new Main(environment, prompts, schedules))
+                .setExpandAtFiles(false)
+                .setOut(out)
+                .setErr(err)
+                .setExecutionExceptionHandler((exception, command, result) -> {
+                    command.getErr().println("Error: " + exception.getMessage());
+                    return CommandLine.ExitCode.SOFTWARE;
+                });
+        return commandLine.execute(args);
+    }
+
+    void configureSchedule(Scheduler scheduler) {
+        // Register this application's cron schedules here. See the application guide for examples.
+    }
+
+    void runScheduledCommand(String name, String... args) {
+        var root = command.commandLine();
+        if (name.equals("schedule:run") || !root.getSubcommands().containsKey(name)) {
+            throw new IllegalArgumentException("Invalid scheduled command: " + name);
+        }
+        var arguments = new String[args.length + 2];
+        arguments[0] = "--no-interaction";
+        arguments[1] = name;
+        System.arraycopy(args, 0, arguments, 2, args.length);
+        var nonInteractive = new Prompts(null, root.getErr());
+        int status = run(arguments, environment, nonInteractive, root.getOut(), root.getErr());
+        if (status != CommandLine.ExitCode.OK) {
+            throw new IllegalStateException(name + " exited with status " + status);
+        }
+    }
+
+    void dispatchScheduledJob(String type, String payload, int attempts, Duration backoff)
+            throws InterruptedException {
+        withQueue((queue, database) -> {
+            queue.dispatch(type, payload, attempts, backoff);
+            return CommandLine.ExitCode.OK;
+        });
+    }
+
+    private int runDue(Scheduler scheduler, CacheStore cache) throws InterruptedException {
+        var failures = scheduler.runDue(cache);
+        var err = command.commandLine().getErr();
+        for (var failure : failures) {
+            err.printf("Scheduled task %s failed: %s%n", failure.name(), failure.cause().getMessage());
+        }
+        return failures.isEmpty() ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
     }
 
     @FunctionalInterface

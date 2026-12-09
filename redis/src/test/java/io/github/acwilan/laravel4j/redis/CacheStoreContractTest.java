@@ -2,6 +2,7 @@ package io.github.acwilan.laravel4j.redis;
 
 import io.github.acwilan.laravel4j.core.cache.CacheStore;
 import io.github.acwilan.laravel4j.core.cache.MemoryCacheStore;
+import io.github.acwilan.laravel4j.core.scheduling.Scheduler;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
 import io.github.acwilan.laravel4j.database.cache.PostgresCacheStore;
@@ -16,12 +17,17 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -95,6 +101,51 @@ class CacheStoreContractTest {
     }
 
     abstract static class Contract {
+        @Test
+        void protectsTheOccurrenceAndSkipsTheNextMinuteWhileTheTaskIsRunning() throws Exception {
+            try (var stores = stores(); var executor = Executors.newSingleThreadExecutor()) {
+                // Given
+                var minute = Clock.fixed(Instant.parse("2026-12-09T00:00:15Z"), ZoneOffset.UTC);
+                var next = Clock.offset(minute, Duration.ofMinutes(1));
+                var later = Clock.offset(minute, Duration.ofMinutes(2));
+                var started = new CountDownLatch(1);
+                var finish = new CountDownLatch(1);
+                var runs = new AtomicInteger();
+                var first = new Scheduler(minute);
+                first.withoutOverlapping("task", "* * * * *", ZoneOffset.UTC, TTL, () -> {
+                    runs.incrementAndGet();
+                    started.countDown();
+                    if (!finish.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Competing scheduler did not finish");
+                    }
+                });
+                var duplicate = new Scheduler(minute);
+                var overlapping = new Scheduler(next);
+                var following = new Scheduler(later);
+                for (var scheduler : List.of(duplicate, overlapping, following)) {
+                    scheduler.withoutOverlapping("task", "* * * * *", ZoneOffset.UTC, TTL, runs::incrementAndGet);
+                }
+
+                // When
+                var active = executor.submit(() -> first.runDue(stores.first()));
+                try {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    assertThat(duplicate.runDue(stores.second())).isEmpty();
+                    assertThat(overlapping.runDue(stores.second())).isEmpty();
+                } finally {
+                    finish.countDown();
+                }
+                assertThat(active.get(10, TimeUnit.SECONDS)).isEmpty();
+                assertThat(duplicate.runDue(stores.second())).isEmpty();
+                assertThat(overlapping.runDue(stores.second())).isEmpty();
+
+                // Then
+                assertThat(runs).hasValue(1);
+                assertThat(following.runDue(stores.second())).isEmpty();
+                assertThat(runs).hasValue(2);
+            }
+        }
+
         @Test
         void replacesAnExpiringValueWithAPersistentValue() throws Exception {
             try (var stores = stores()) {
