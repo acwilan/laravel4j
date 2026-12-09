@@ -34,6 +34,9 @@ against embedded Jetty on an available local port.
 `ConcurrencyTest` exercises bounded virtual-thread batches and cancellation.
 `ProcessesTest` launches a Java subprocess to verify argument handling, output,
 exit status, timeouts, and cleanup. Those tests use the same JDK as Maven.
+`OutboundHttpClientTest` uses a loopback HTTP server to cover deadlines,
+JSON, retry decisions, and HTTP errors. It also covers the injected test
+substitute.
 
 To run the two-instance session tests, point `SESSION_TEST_DB_URL` at a
 dedicated PostgreSQL 18 test database, set `DB_USER` and `DB_PASSWORD`, and

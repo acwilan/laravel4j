@@ -1097,6 +1097,69 @@ The token authorizes release and cannot fence writes to another system. Store
 failures propagate to callers. For the PHP reference, see
 [Laravel Cache](https://laravel.com/php/docs/13.x/cache).
 
+## Call an external HTTP service
+
+Create one `OutboundHttpClient` per service and inject it into the code that
+makes requests. Reuse it across calls to share connections and close it when
+its owning service or provider shuts down. It uses Java's HTTP client and
+returns redirects as responses.
+
+```java
+import io.github.acwilan.laravel4j.core.OutboundHttpClient;
+import java.net.URI;
+import java.time.Duration;
+
+record Forecast(String city, int degrees) {}
+
+try (var weather = OutboundHttpClient.builder(URI.create("https://weather.example/api/"))
+        .header("Accept", "application/json")
+        .connectTimeout(Duration.ofSeconds(2))
+        .timeout(Duration.ofSeconds(5))
+        .retry(3, Duration.ofMillis(200))
+        .build()) {
+    Forecast forecast = weather.get("forecast?city=Chicago")
+            .throwIfFailed()
+            .json(Forecast.class);
+}
+```
+
+Targets are relative URI references. A leading slash starts from the host root.
+Use `send(Method, target)` for a request without a body or
+`sendJson(Method, target, value)` to send a Java record or another JSON value.
+Responses expose status, headers, bytes, a UTF-8 string body, and typed JSON.
+HTTP errors are returned as responses. `throwIfFailed()` raises a
+`StatusException` for 4xx and 5xx and keeps the response available through
+`response()`. Transport failures and invalid response JSON raise
+`IOException`. A timed-out exchange raises `HttpTimeoutException`.
+
+The default connect timeout is 10 seconds. The default request timeout is 30
+seconds per attempt and covers the response body. By default the framework
+makes one attempt. With `retry(attempts, delay)`, the attempt count includes
+the first call. Retries cover connection failures, timeouts, and HTTP 502,
+503, or 504 responses without a `Retry-After` header. The caller can inspect
+other responses, including 429 and responses with `Retry-After`. GET, HEAD,
+PUT, and DELETE can use the configured retries. To replay POST or PATCH, pass
+`RetryMode.ALLOW_NON_IDEMPOTENT` on that call only when the upstream operation
+can safely receive the same request again, such as when it deduplicates
+requests. A timeout can occur after the upstream service receives a write.
+
+For application tests, build the same client configuration with `fake` and
+inject it in place of the real client. The callback can inspect the JDK
+request, return a response, or raise a transport error without making a
+network call.
+
+```java
+try (var weather = OutboundHttpClient.builder(URI.create("https://weather.example/api/"))
+        .fake(request -> {
+            if (!request.method().equals("GET") || !request.uri().getPath().equals("/api/forecast")) {
+                throw new AssertionError("Unexpected weather request");
+            }
+            return OutboundHttpClient.Response.json(200, new Forecast("Chicago", 21));
+        })) {
+    Forecast forecast = weather.get("forecast?city=Chicago").json(Forecast.class);
+}
+```
+
 ## Configure HTTP errors and health probes
 
 Use `ErrorHandling.defaults()` for a generic plain-text 500 and structured
