@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -371,6 +372,71 @@ final class ApplicationTest {
             // Then
             assertThat(response.statusCode()).isEqualTo(500);
             assertThat(response.body()).isEqualTo("Internal Server Error");
+        }
+    }
+
+    @Test
+    void reportsUnexpectedErrorsAndUsesTheExplicitPublicResponse() throws Exception {
+        // Given
+        var reported = new CopyOnWriteArrayList<ErrorHandling.Failure>();
+        var errors = new ErrorHandling(reported::add, () -> Response.json(500, Map.of("message", "Try again")));
+        try (var app = Application.start("127.0.0.1", 0, routes(), SessionStore.inMemory(), errors);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", "/broken");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(response.body()).isEqualTo("{\"message\":\"Try again\"}");
+            assertThat(reported).singleElement().satisfies(failure -> {
+                assertThat(failure.method()).isEqualTo("GET");
+                assertThat(failure.exception()).isInstanceOf(IllegalStateException.class).hasMessage("private value");
+            });
+        }
+    }
+
+    @Test
+    void fallsBackToTheGenericResponseWhenErrorHooksFail() throws Exception {
+        // Given
+        var errors = new ErrorHandling(failure -> { throw new IllegalStateException("private report"); },
+                () -> { throw new IllegalStateException("private rendering"); });
+        try (var app = Application.start("127.0.0.1", 0, routes(), SessionStore.inMemory(), errors);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var response = send(client, app, "GET", "/broken");
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(response.body()).isEqualTo("Internal Server Error");
+        }
+    }
+
+    @Test
+    void readinessTracksDependencyRecoveryWhileLivenessStaysAvailable() throws Exception {
+        // Given
+        var ready = new AtomicBoolean(false);
+        var router = new Router();
+        Health.mount(router, "/health/live", "/health/ready", () -> {
+            if (!ready.get()) {
+                throw new IllegalStateException("private dependency detail");
+            }
+            return true;
+        });
+        try (var app = Application.start("127.0.0.1", 0, router);
+             var client = HttpClient.newHttpClient()) {
+            // When
+            var unavailable = send(client, app, "GET", "/health/ready");
+            var liveness = send(client, app, "GET", "/health/live");
+            ready.set(true);
+            var recovered = send(client, app, "GET", "/health/ready");
+
+            // Then
+            assertThat(unavailable.statusCode()).isEqualTo(503);
+            assertThat(unavailable.body()).isEqualTo("{\"status\":\"unavailable\"}");
+            assertThat(unavailable.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(liveness.statusCode()).isEqualTo(200);
+            assertThat(recovered.statusCode()).isEqualTo(200);
+            assertThat(recovered.body()).isEqualTo("{\"status\":\"ready\"}");
         }
     }
 

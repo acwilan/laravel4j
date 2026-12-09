@@ -177,3 +177,38 @@ database. Configure `APP_URL` as the public HTTPS origin used in email links
 `SMTP_STARTTLS=true` for a relay that requires STARTTLS, and set
 `SMTP_USERNAME` and `SMTP_PASSWORD` if the relay authenticates clients.
 Delivery runs in the background. If delivery fails, request a fresh link.
+
+## Deploy the packaged app
+
+Build with Java 25 and Node.js 24 using `./mvnw package`. Deploy the same
+`target/{{APP_NAME}}.jar` to the web and worker environments. Supply production
+database credentials, the public HTTPS `APP_URL`, and any SMTP or queue
+settings through the process supervisor. Run migrations once per release
+before starting the new processes.
+
+```sh
+java -jar target/{{APP_NAME}}.jar migrate
+# Web service
+java -jar target/{{APP_NAME}}.jar serve --host 0.0.0.0 --port 8080
+# Separate worker service
+java -jar target/{{APP_NAME}}.jar queue:work
+```
+
+Put the web service behind an HTTPS reverse proxy. Configure its liveness
+probe with `GET /health/live` and readiness probe with `GET /health/ready`.
+Liveness checks that HTTP is responding. Readiness checks whether the web
+process can borrow and validate a PostgreSQL connection. It returns 503
+while that dependency is unavailable. Probe responses contain only a status
+and disable caching. The worker runs independently and exposes no HTTP port.
+
+Send SIGTERM to each service's JVM and configure the supervisor to wait
+before forcing termination. The web process stops Jetty and closes its
+providers. The worker stops taking jobs and waits for its current poll or
+job to finish. Allow enough time for the configured queue poll and your
+longest expected job. If a worker is killed, unacknowledged jobs can be
+retried after their lease expires.
+
+Collect process stdout and stderr in your supervisor. Unexpected request
+failures emit a JSON message through the JVM system logger with the event,
+HTTP method, exception type, and source location. The logger may add its own
+prefix. Clients receive a generic 500 response.
