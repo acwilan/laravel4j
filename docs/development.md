@@ -133,7 +133,11 @@ project. The generator tests cover scaffold placement, invalid names, and
 preservation of an edited file on repeat generation. The feature suite
 also checks the sample extension route through the packaged app. `QueueIT`
 runs against PostgreSQL and checks worker process restart, lease recovery,
-concurrent claims, backoff, failed-job commands, and graceful process shutdown.
+concurrent claims, backoff, failed-job commands, graceful process shutdown,
+and dispatch through `schedule:run`. Core's `SchedulerTest` covers cron and
+timezone boundaries. `CacheStoreContractTest` checks that two schedulers
+sharing a cache deduplicate an occurrence and skip a later occurrence while
+the first run holds its lease.
 Run all queue contract cases against PostgreSQL, Redis, and an ElasticMQ SQS
 emulator from the generated project:
 

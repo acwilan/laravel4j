@@ -12,9 +12,12 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +57,34 @@ class QueueIT {
         if (fixture != null) {
             fixture.close();
         }
+    }
+
+    @Test
+    void scheduleRunInvokesAnApplicationCommandAndDispatchesAJob() {
+        // Given
+        var settings = fixture.settings();
+        var environment = new Environment(Map.of(
+                "DB_URL", settings.jdbcUrl(), "DB_USER", settings.user(), "DB_PASSWORD", settings.password()));
+        var output = new StringWriter();
+        var errors = new StringWriter();
+        var err = new PrintWriter(errors, true);
+        var taskId = UUID.randomUUID();
+
+        // When
+        int status = Main.run(new String[]{"schedule:run"}, environment, new Prompts(null, err),
+                new PrintWriter(output, true), err, (app, scheduler) -> {
+                    scheduler.cron("command", "* * * * *", ZoneOffset.UTC,
+                            () -> app.runScheduledCommand("help", "serve"));
+                    scheduler.withoutOverlapping("job", "* * * * *", ZoneOffset.UTC, LEASE,
+                            () -> app.dispatchScheduledJob("task.complete", taskId.toString(), 2, BACKOFF));
+                });
+
+        // Then
+        assertThat(status).withFailMessage(errors::toString).isZero();
+        assertThat(output.toString()).contains("--port");
+        assertThat(queue.status().ready()).isEqualTo(1);
+        assertThat(database.sql().fetchOne("SELECT type, payload FROM laravel4j_jobs").get("payload"))
+                .isEqualTo(taskId.toString());
     }
 
     @Test

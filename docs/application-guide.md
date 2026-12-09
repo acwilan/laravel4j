@@ -675,10 +675,65 @@ to a route group, and add a new provider to the list passed to
 If the destination exists, the command reports an error and preserves the
 existing file.
 
+## Schedule application commands and jobs
+
+Register recurring work in `configureSchedule` in
+`src/main/java/example/tasks/Main.java`. Give each entry a unique, stable
+name and use the same names and definitions on every scheduler host. Schedule
+expressions use five Unix cron fields in minute, hour, day-of-month, month,
+and day-of-week order. Each entry has an explicit Java `ZoneId`.
+
+```java
+void configureSchedule(Scheduler scheduler) {
+    var zone = java.time.ZoneId.of("America/Guatemala");
+    scheduler.cron("queue-report", "0 8 * * MON-FRI", zone,
+            () -> runScheduledCommand("queue:status"));
+    scheduler.withoutOverlapping("complete-demo-task", "*/15 * * * *", zone,
+            Duration.ofMinutes(10),
+            () -> dispatchScheduledJob("task.complete", "01234567-89ab-cdef-0123-456789abcdef",
+                    3, Duration.ofMinutes(1)));
+}
+```
+
+Use a task ID from your application in the job example. Scheduled commands
+use the ordinary command parser with prompts disabled. Scheduled jobs dispatch
+through the configured `QUEUE_BACKEND`. Run `queue:work` to process them.
+
+Run `java -jar target/demo.jar schedule:run` to evaluate the current minute.
+In production, invoke it every minute from cron with an absolute path to Java
+and the JAR. Supply the same application environment you use for commands and
+queue dispatch. Due entries run in registration order. The runner reports
+failures, continues with the remaining due entries, and exits with status 1
+if any failed. Entries registered with `cron` run on each scheduler that
+evaluates the due minute. Missed minutes are skipped. A local minute skipped during a
+daylight saving transition has no occurrence, and a repeated local minute has
+two occurrences. Use UTC if you need a fixed cadence.
+
+`withoutOverlapping` reserves each due minute on a single scheduler and skips
+the occurrence if the previous run still holds its lease. Protected entries
+must start within five minutes of their due minute. Set a lease longer than
+the longest expected execution. The lease is released on completion and
+expires after a crash. For jobs it covers dispatch. Job handlers still need
+to tolerate queue redelivery. If a runner crashes after reserving an
+occurrence, the scheduler leaves that occurrence claimed and resumes at the
+next due minute.
+
+For protected entries, point all schedulers at the same shared cache and
+`SCHEDULE_CACHE_NAMESPACE` (default `default`). Use separate namespaces for
+independent applications sharing one cache.
+
+- `SCHEDULE_CACHE_BACKEND=postgres` is the default. Run `migrate` to create
+  the cache tables in the configured PostgreSQL database and schema.
+- `SCHEDULE_CACHE_BACKEND=redis` uses `REDIS_URL`. Use a shared standalone
+  Redis server and keep scheduler keys from being evicted.
+
+Laravel's [Task Scheduling](https://laravel.com/php/docs/13.x/scheduling) guide
+covers the equivalent cron, timezone, and shared-lock concepts.
+
 ## Change the schema and rebuild
 
 Add a new SQL file under `src/main/resources/db/migration`, such as
-`V6__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
+`V8__add_task_priority.sql`. Flyway tracks applied migrations, so make follow-up
 schema changes in a new version. Update the Java record and the typed fields in
 `Tasks` when the application starts using the new column.
 

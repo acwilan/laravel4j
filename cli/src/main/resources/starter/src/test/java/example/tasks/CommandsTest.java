@@ -31,7 +31,20 @@ class CommandsTest {
         // Then
         assertThat(status).isZero();
         assertThat(out.toString()).contains("Usage:", "Commands:", "serve", "migrate:status", "db:seed", "assign-task", "queue:work",
-                "make:controller", "make:middleware", "make:provider", "make:test");
+                "make:controller", "make:middleware", "make:provider", "make:test", "schedule:run");
+        assertThat(errors.toString()).isEmpty();
+    }
+
+    @Test
+    void runsAnEmptyScheduleWithoutConnectingToStorage() {
+        // Given
+        var prompts = new Prompts(null, err);
+
+        // When
+        int status = run(prompts, "schedule:run");
+
+        // Then
+        assertThat(status).isZero();
         assertThat(errors.toString()).isEmpty();
     }
 
@@ -50,7 +63,7 @@ class CommandsTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "unknown|Unmatched argument",
+            "zzzzzzzzzzzz|Unmatched argument",
             "serve --port nope|Invalid value for option",
             "serve --port 65536|Port must be between",
             "serve --port -1|Port must be between",
