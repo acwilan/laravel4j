@@ -955,3 +955,44 @@ Visit the destination with the same client to use the session established by
 sign-in and refresh its CSRF token. Create a second client for a separate
 browser session. For validation, assert the redirect, visit the form, and call
 `assertValidationError(form, "title", "Enter a title.")` on that response.
+
+## Cache values and coordinate work
+
+Inject an `io.github.acwilan.laravel4j.core.cache.CacheStore` into code that
+needs cached strings or named lock leases. Use `get` for an optional value,
+`put` for a time-limited value, `forever` for a value without a TTL, and
+`forget` to remove a live value. Use `add` to atomically write a value only
+when its key is missing or expired. Use non-null text keys and values without
+NUL characters. Keep keys and namespaces short enough for the backend’s key
+limits. TTLs and leases use whole milliseconds and require at least one
+millisecond.
+
+| Store | Setup and guarantees |
+| --- | --- |
+| `MemoryCacheStore` in `laravel4j-core` | Share one instance between threads. Values and locks live in that instance and disappear on restart. Expiration uses Java's monotonic clock. Call `purgeExpired()` periodically for workloads with many distinct keys. |
+| `PostgresCacheStore` in `laravel4j-database` | Copy the bundled [PostgreSQL schema](../database/src/main/resources/io/github/acwilan/laravel4j/database/cache/postgres.sql) into a new application Flyway migration. Include the PostgreSQL JDBC driver and construct the store with `database.sql()` and a namespace. Use an autocommit context and the same primary database, schema, and namespace on all instances. PostgreSQL supplies the clock and resolves contention through unique keys. Schedule deletion of expired rows from both tables with `WHERE expires_at <= clock_timestamp()` to reclaim space. |
+| `RedisCacheStore` in optional `laravel4j-redis` | Use `RedisCacheStore.from(Environment.system(), namespace)` with `REDIS_URL` and close it at application shutdown. All participants must use the same standalone Redis server, database index, and namespace. Redis enforces expiration and performs acquisition and owner-checked release atomically. Use a non-evicting configuration for locks. Restart durability depends on persistence settings, and failover or data loss can invalidate leases. |
+
+A lock uses its own key space. `tryLock` attempts to acquire a lease once and
+returns an empty result if a live owner already holds it. Release the lock in
+a `finally` block, or hand the key and owner token to another process using the
+same shared store. Only the current token can release the lease. Each
+acquisition generates a fresh token, so a late release cannot remove a
+successor's lease.
+
+```java
+var owner = cache.tryLock("tasks:rebuild-summary", Duration.ofSeconds(30));
+if (owner.isPresent()) {
+    try {
+        rebuildSummary();
+    } finally {
+        cache.releaseLock("tasks:rebuild-summary", owner.orElseThrow());
+    }
+}
+```
+
+Size the lease for the duration of the protected work. Once the lease expires,
+another caller can acquire the lock while the original caller is still running.
+The token authorizes release and cannot fence writes to another system. Store
+failures propagate to callers. For the PHP reference, see
+[Laravel Cache](https://laravel.com/php/docs/13.x/cache).
