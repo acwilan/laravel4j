@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Response } from '@playwright/test';
 
 async function register(page: Page) {
     await page.goto('/register');
@@ -173,4 +173,39 @@ test('the task index links between pages', async ({ page }) => {
     await expect(lastTask.locator('time')).toHaveAttribute('datetime', /Z$/);
     await expect(page.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/tasks');
     await expect(page.getByRole('link', { name: 'Next' })).toHaveCount(0);
+});
+
+test('loads deferred props and reloads only the task count', async ({ page }) => {
+    // Given
+    const taskCountReload = (response: Response) =>
+        new URL(response.url()).pathname === '/tasks'
+        && response.request().headers()['x-inertia-partial-component'] === 'Tasks/Index'
+        && response.request().headers()['x-inertia-partial-data'] === 'taskCount';
+
+    // When the official client boots from the document and then reloads one prop
+    const [deferred, document] = await Promise.all([
+        page.waitForResponse(taskCountReload),
+        page.goto('/tasks'),
+    ]);
+    await expect(page.getByText('Total tasks: 0')).toBeVisible();
+    const [reloaded] = await Promise.all([
+        page.waitForResponse(taskCountReload),
+        page.getByRole('button', { name: 'Refresh task count' }).click(),
+    ]);
+
+    // Then
+    const html = await document!.text();
+    if (process.env.PLAYWRIGHT_EXPECT_SSR === 'true') {
+        expect(html).toContain('data-server-rendered');
+        expect(html).toContain('<h1>Tasks</h1>');
+    } else {
+        expect(html).toContain('<div id="app"></div>');
+    }
+    for (const response of [deferred, reloaded]) {
+        expect(response.status()).toBe(200);
+        const pageData = await response.json();
+        expect(pageData.props).toEqual({ taskCount: 0, csrfToken: expect.any(String), errors: {} });
+        expect(pageData.deferredProps).toBeUndefined();
+    }
+    await expect(page.getByText('No tasks yet.')).toBeVisible();
 });

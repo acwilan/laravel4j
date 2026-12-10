@@ -244,7 +244,7 @@ values before retiring the former key and account for backups that still need it
 | `src/main/java/example/tasks/TaskInput.java` and `Task.java` | Define form input and stored task data as Java records. |
 | `src/main/java/example/tasks/Tasks.java` | Queries PostgreSQL through jOOQ and maps results to task records. |
 | `src/main/resources/db/migration/` | Holds versioned Flyway SQL migrations. |
-| `frontend/main.tsx` and `frontend/pages/` | Resolve Inertia component names and render React pages. |
+| `frontend/appOptions.ts` and `frontend/pages/` | Resolve Inertia component names and render React pages. |
 
 ## Configure the application and start providers
 
@@ -561,7 +561,7 @@ An invalid input returns HTTP `422` with `Content-Type: application/json`. The
 Register browser routes in a group using `inertia.middleware()`. Return
 `inertia.render(request, "Tasks/Index", Map.of("tasks", tasks.all()))` from a
 handler and register the same component name in the page map in
-`frontend/main.tsx`. The first visit receives the HTML shell and bundled assets.
+`frontend/appOptions.ts`. The first visit receives the HTML shell and bundled assets.
 Subsequent Inertia visits receive a JSON page object.
 
 For a form like the starter's task editor, follow the existing create handler.
@@ -579,6 +579,53 @@ The browser sends the page's `csrfToken` prop in the `X-CSRF-Token` header when
 submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
 receives `403`.
+
+### Reload and defer props
+
+For a same-component visit, the official client can request a subset with
+`router.reload({ only: ['taskCount'] })` or leave props out with `except`.
+If both are present, exclusions apply after inclusions. Use dotted paths to
+select or exclude keys inside map-valued props. A request that resolves to a
+different component receives the full page. Every page response includes
+`csrfToken` and `errors`.
+
+Use `Inertia.lazy(() -> loadTasks())` as a top-level prop value to evaluate
+the supplier only when that prop is returned. Use
+`Inertia.defer(() -> countTasks())` to omit a prop on the full visit and let the
+client request it after the page loads. Deferred props share the `default`
+group unless you name a group with `Inertia.defer("sidebar", supplier)`. The
+client issues one partial request per group. The starter uses React's
+`<Deferred>` component to display a loading message until `taskCount` arrives.
+
+### Enable server-side rendering
+
+The generated app renders Inertia pages in the browser by default. To render
+the initial HTML on the server, build the SSR bundle using Node.js 24 and start
+the renderer in a separate process:
+
+```sh
+npm ci
+npm run build:ssr
+node target/ssr/ssr.js
+```
+
+Point the packaged app at the renderer:
+
+```sh
+INERTIA_SSR_ENDPOINT=http://127.0.0.1:13714/render java -jar target/demo.jar
+```
+
+The adapter posts the page object as JSON to the configured endpoint on HTML
+visits. The renderer's `head` and `body` supply the rendered markup, and the
+official React client hydrates it. Keep the renderer on a trusted private
+interface because it receives page props and returns HTML inserted into the
+document. Deploy its bundle alongside the matching browser assets.
+
+If the renderer is unavailable, times out, or returns an invalid response, the
+adapter logs a warning and returns the same HTML shell it uses when SSR is
+disabled. The browser mounts React from the embedded page object and fetches
+deferred props as usual. The renderer request has a two-second timeout.
+Inertia JSON visits are served directly by the Java adapter.
 
 <a id="queue-background-jobs-in-postgresql"></a>
 

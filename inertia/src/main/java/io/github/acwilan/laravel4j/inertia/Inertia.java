@@ -12,11 +12,16 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class Inertia {
     private static final String HEADER = "X-Inertia";
@@ -31,15 +36,40 @@ public final class Inertia {
     private final String assetVersion;
     private final String title;
     private final String assetTags;
+    private final SsrGateway ssr;
 
     public Inertia(ViteAssets assets, String title) {
         this(assets.version(), title, assets.htmlTags());
     }
 
+    public Inertia(ViteAssets assets, String title, URI ssrEndpoint) {
+        this(assets.version(), title, assets.htmlTags(), new SsrGateway(ssrEndpoint));
+    }
+
     Inertia(String assetVersion, String title, String assetTags) {
+        this(assetVersion, title, assetTags, null);
+    }
+
+    Inertia(String assetVersion, String title, String assetTags, SsrGateway ssr) {
         this.assetVersion = Objects.requireNonNull(assetVersion);
         this.title = htmlEscape(title);
         this.assetTags = Objects.requireNonNull(assetTags);
+        this.ssr = ssr;
+    }
+
+    public static Object lazy(Supplier<?> supplier) {
+        return new LazyProp(Objects.requireNonNull(supplier));
+    }
+
+    public static Object defer(Supplier<?> supplier) {
+        return defer("default", supplier);
+    }
+
+    public static Object defer(String group, Supplier<?> supplier) {
+        if (Objects.requireNonNull(group).isBlank()) {
+            throw new IllegalArgumentException("Deferred prop group must be nonblank");
+        }
+        return new DeferredProp(group, Objects.requireNonNull(supplier));
     }
 
     public Middleware middleware() {
@@ -61,37 +91,60 @@ public final class Inertia {
 
     public Response render(Request request, String component, Map<String, ?> props) {
         var session = request.session();
-        Map<String, Object> pageProps = new LinkedHashMap<>(props);
+        boolean partial = isInertia(request)
+                && request.header("X-Inertia-Partial-Component").filter(component::equals).isPresent();
+        var only = partial ? propPaths(request, "X-Inertia-Partial-Data") : Set.<String>of();
+        var except = partial ? propPaths(request, "X-Inertia-Partial-Except") : Set.<String>of();
+        Map<String, List<String>> deferred = new LinkedHashMap<>();
+        Map<String, Object> pageProps = new LinkedHashMap<>();
+        props.forEach((key, value) -> {
+            if (key.equals("errors") || key.equals("csrfToken")) {
+                return;
+            }
+            if (value instanceof DeferredProp prop && !partial) {
+                deferred.computeIfAbsent(prop.group(), ignored -> new ArrayList<>()).add(key);
+            } else {
+                selectProp(pageProps, key, key, value, only.isEmpty(), only, except);
+            }
+        });
         pageProps.put("csrfToken", session.getOrCreate(TOKEN_KEY, String.class, Inertia::newToken));
         pageProps.put("errors", session.take(ERRORS_KEY, ValidationErrors.class,
                         errors -> errors.destination().equals(request.url()) && request.method().equals("GET"))
                 .map(ValidationErrors::pageErrors)
                 .orElseGet(Map::of));
 
-        var page = new Page(component, pageProps, request.url(), assetVersion);
+        Map<String, Object> page = new LinkedHashMap<>();
+        page.put("component", component);
+        page.put("props", pageProps);
+        page.put("url", request.url());
+        page.put("version", assetVersion);
+        if (!deferred.isEmpty()) {
+            page.put("deferredProps", deferred);
+        }
         if (isInertia(request)) {
             return privatePage(Response.json(200, page).withHeader(HEADER, "true"));
         }
 
-        String embedded = Json.write(page)
-                .replace("<", "\\u003c")
-                .replace(">", "\\u003e")
-                .replace("&", "\\u0026");
+        var rendered = ssr == null ? null : ssr.render(page).orElse(null);
+        String head = rendered == null ? "" : String.join("\n", rendered.head());
+        String pageTitle = rendered != null && rendered.head().stream().anyMatch(tag -> tag.startsWith("<title"))
+                ? "" : "<title>" + title + "</title>";
+        String body = rendered == null ? clientBody(Json.write(page)) : rendered.body();
         String html = """
                 <!doctype html>
                 <html lang="en">
                 <head>
                   <meta charset="utf-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1">
-                  <title>%s</title>
+                  %s
+                  %s
                   %s
                 </head>
                 <body>
-                  <div id="app"></div>
-                  <script type="application/json" data-page="app">%s</script>
+                  %s
                 </body>
                 </html>
-                """.formatted(title, assetTags, embedded);
+                """.formatted(pageTitle, head, assetTags, body);
         return privatePage(Response.html(200, html)).withHeader("X-Content-Type-Options", "nosniff");
     }
 
@@ -109,6 +162,55 @@ public final class Inertia {
             return control("X-Inertia-Redirect", destination);
         }
         return privatePage(Response.redirect(destination));
+    }
+
+    static String htmlEscape(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    private static Set<String> propPaths(Request request, String header) {
+        return Arrays.stream(request.header(header).orElse("").split(","))
+                .map(String::strip)
+                .filter(path -> !path.isEmpty())
+                .collect(Collectors.toSet());
+    }
+
+    private static void selectProp(Map<String, Object> result, String key, String path, Object value,
+                                   boolean includeAll, Set<String> only, Set<String> except) {
+        if (except.contains(path)) {
+            return;
+        }
+        boolean include = includeAll || only.contains(path);
+        boolean includeNested = only.stream().anyMatch(candidate -> candidate.startsWith(path + "."));
+        if (!include && !includeNested) {
+            return;
+        }
+        if (value instanceof LazyProp prop) {
+            result.put(key, prop.supplier().get());
+        } else if (value instanceof DeferredProp prop) {
+            result.put(key, prop.supplier().get());
+        } else if (value instanceof Map<?, ?> map && (!include
+                || except.stream().anyMatch(candidate -> candidate.startsWith(path + ".")))) {
+            Map<String, Object> selected = new LinkedHashMap<>();
+            map.forEach((nestedKey, nestedValue) -> {
+                String name = String.valueOf(nestedKey);
+                selectProp(selected, name, path + "." + name, nestedValue, include, only, except);
+            });
+            if (include || !selected.isEmpty()) {
+                result.put(key, selected);
+            }
+        } else if (include) {
+            result.put(key, value);
+        }
+    }
+
+    private static String clientBody(String json) {
+        String embedded = json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026");
+        return """
+                <div id="app"></div>
+                <script type="application/json" data-page="app">%s</script>
+                """.formatted(embedded);
     }
 
     private static URI requireLocal(String destination) {
@@ -149,12 +251,10 @@ public final class Inertia {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    static String htmlEscape(String value) {
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;").replace("'", "&#39;");
+    private record LazyProp(Supplier<?> supplier) {
     }
 
-    private record Page(String component, Map<String, Object> props, String url, String version) {
+    private record DeferredProp(String group, Supplier<?> supplier) {
     }
 
     private record ValidationErrors(String destination, String bag, Map<String, String> errors) implements Serializable {

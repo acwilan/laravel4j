@@ -24,7 +24,7 @@ commands.
 | --- | --- | --- |
 | [core](../core/pom.xml) | Typed environment configuration, provider and Jetty lifecycle, routing, middleware, HTTP types, sessions, and validation | `EnvironmentTest`, `RouterTest`, `ApplicationTest`, `RequestTest` |
 | [database](../database/pom.xml) | PostgreSQL environment settings, HikariCP pooling, and jOOQ transactions | Generated app `SettingsTest` and `TasksIT` |
-| [inertia](../inertia/pom.xml) | HTML and JSON page responses, asset versions, redirects, CSRF, and validation errors | `InertiaTest` |
+| [inertia](../inertia/pom.xml) | HTML and JSON page responses, asset versions, redirects, CSRF, validation errors, partial reloads, deferred props, and optional SSR | `InertiaTest` |
 | [storage](../storage/pom.xml) | Local and S3 file storage, bounded image decoding, and transforms | `LocalStorageTest`, `S3StorageTest`, `ImagesTest` |
 | [cli](../cli/pom.xml) | Executable project generator and the files copied into each starter | Generate a fresh app and run its settings, HTTP, and browser tests |
 
@@ -137,6 +137,21 @@ java -jar target/demo.jar migrate
 npx playwright install chromium
 npm run test:browser
 docker compose down
+```
+
+The browser suite verifies deferred props and partial reloads using the
+official React client. To verify the client-side fallback with SSR configured,
+point the test server at an unused local port:
+
+```sh
+INERTIA_SSR_ENDPOINT=http://127.0.0.1:13715/render npm run test:browser
+```
+
+To verify SSR and hydration, run `npm run build:ssr` and
+`node target/ssr/ssr.js` in the generated project, then run:
+
+```sh
+INERTIA_SSR_ENDPOINT=http://127.0.0.1:13714/render PLAYWRIGHT_EXPECT_SSR=true npm run test:browser
 ```
 
 Use `java -jar "$framework_dir/cli/target/laravel4j-cli.jar" --help` for

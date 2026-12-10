@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Deferred, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 export type Task = {
@@ -8,13 +8,14 @@ export type Task = {
 };
 
 type Props = {
+    taskCount?: number;
     tasks: (Task & { createdAt: string | null })[];
     pageNumber: number;
     hasNextPage: boolean;
     csrfToken: string;
 };
 
-export default function Index({ tasks, pageNumber, hasNextPage, csrfToken }: Props) {
+export default function Index({ taskCount, tasks, pageNumber, hasNextPage, csrfToken }: Props) {
     const [deleting, setDeleting] = useState<string | null>(null);
 
     function remove(task: Task) {
@@ -39,6 +40,14 @@ export default function Index({ tasks, pageNumber, hasNextPage, csrfToken }: Pro
                     })}>Sign out</button>
                 </div>
             </header>
+            <Deferred data="taskCount" fallback={<p>Loading task count…</p>}>
+                <div className="row-actions">
+                    <span>Total tasks: {taskCount}</span>
+                    <button type="button" onClick={() => router.reload({ only: ['taskCount'] })}>
+                        Refresh task count
+                    </button>
+                </div>
+            </Deferred>
             {tasks.length === 0 ? (
                 <p className="panel empty">No tasks yet.</p>
             ) : (
@@ -52,7 +61,7 @@ export default function Index({ tasks, pageNumber, hasNextPage, csrfToken }: Pro
                                 </span>
                                 {task.createdAt && (
                                     <time dateTime={task.createdAt}>
-                                        {new Date(task.createdAt).toLocaleDateString()}
+                                        {task.createdAt.slice(0, 10)}
                                     </time>
                                 )}
                             </div>

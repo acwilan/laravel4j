@@ -11,6 +11,8 @@ tsconfig.json
 vite.config.ts
 playwright.config.ts
 frontend/main.tsx
+frontend/appOptions.ts
+frontend/ssr.tsx
 frontend/styles.css
 frontend/pages/Index.tsx
 frontend/pages/Form.tsx

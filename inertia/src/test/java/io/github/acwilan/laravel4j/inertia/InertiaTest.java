@@ -3,10 +3,12 @@ package io.github.acwilan.laravel4j.inertia;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Json;
+import io.github.acwilan.laravel4j.core.Response;
 import io.github.acwilan.laravel4j.core.Router;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.CookieManager;
 import java.net.URI;
@@ -14,7 +16,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -140,6 +144,111 @@ final class InertiaTest {
                 .header("X-CSRF-Token", token)
                 .header("X-Inertia-Error-Bag", "create")
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
+    }
+
+    @Test
+    void filtersPartialPropsBeforeEvaluatingSuppliers() throws Exception {
+        // Given
+        var calls = new AtomicInteger();
+        var inertia = new Inertia("current", "Tasks", "");
+        var router = new Router();
+        router.get("/tasks", inertia.render("Tasks/Index", Map.of(
+                "summary", Inertia.defer(calls::incrementAndGet),
+                "expensive", Inertia.lazy(calls::incrementAndGet),
+                "profile", Map.of("name", "Ada", "email", "ada@example.test", "role", "admin"))));
+
+        try (Application app = Application.start("127.0.0.1", 0, router); HttpClient client = client()) {
+            // When
+            var response = send(client, inertiaRequest(app, "/tasks", "current")
+                    .header("X-Inertia-Partial-Component", "Tasks/Index")
+                    .header("X-Inertia-Partial-Data", "summary, expensive, profile.name, profile.email")
+                    .header("X-Inertia-Partial-Except", "expensive, profile.email, errors, csrfToken")
+                    .build());
+
+            // Then
+            var page = parse(response.body());
+            assertThat(page.at("/props/summary").asInt()).isEqualTo(1);
+            assertThat(page.at("/props/profile")).isEqualTo(parse("{\"name\":\"Ada\"}"));
+            assertThat(page.at("/props/expensive").isMissingNode()).isTrue();
+            assertThat(page.at("/props/errors").isObject()).isTrue();
+            assertThat(page.at("/props/csrfToken").asText()).isNotBlank();
+            assertThat(page.path("deferredProps").isMissingNode()).isTrue();
+            assertThat(calls.get()).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void announcesDeferredGroupsOnFullVisitsEvenWithPartialHeaders(boolean inertiaVisit) throws Exception {
+        // Given
+        var calls = new AtomicInteger();
+        var inertia = new Inertia("current", "Tasks", "");
+        var router = new Router();
+        router.get("/tasks", inertia.render("Tasks/Index", Map.of(
+                "summary", Inertia.defer(() -> calls.incrementAndGet()),
+                "related", Inertia.defer("sidebar", () -> calls.incrementAndGet()),
+                "title", Inertia.lazy(() -> "Tasks"))));
+
+        try (Application app = Application.start("127.0.0.1", 0, router); HttpClient client = client()) {
+            var visit = inertiaVisit ? inertiaRequest(app, "/tasks", "current") : request(app, "/tasks");
+
+            // When
+            var response = send(client, visit
+                    .header("X-Inertia-Partial-Component", inertiaVisit ? "Tasks/Other" : "Tasks/Index")
+                    .header("X-Inertia-Partial-Data", "summary").build());
+
+            // Then
+            var page = inertiaVisit ? parse(response.body()) : embeddedPage(response.body());
+            assertThat(page.at("/props/title").asText()).isEqualTo("Tasks");
+            assertThat(page.at("/props/summary").isMissingNode()).isTrue();
+            assertThat(page.at("/props/related").isMissingNode()).isTrue();
+            assertThat(page.path("deferredProps")).isEqualTo(parse("""
+                    {"default":["summary"],"sidebar":["related"]}
+                    """));
+            assertThat(calls.get()).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 400, 503})
+    void usesRenderedHtmlOrFallsBackToTheClientShell(int status) throws Exception {
+        // Given
+        var ssrCalls = new AtomicInteger();
+        var renderer = new Router();
+        renderer.post("/render", request -> {
+            ssrCalls.incrementAndGet();
+            var page = request.json(JsonNode.class);
+            assertThat(page.path("component").asText()).isEqualTo("Tasks/Index");
+            if (status == 400) {
+                return Response.json(200, Map.of("error", "Invalid renderer payload"));
+            }
+            return Response.json(status, Map.of(
+                    "head", List.of("<title>Rendered tasks</title>"),
+                    "body", "<div id=\"app\" data-server-rendered><h1>Rendered tasks</h1></div>"));
+        });
+        try (Application ssr = Application.start("127.0.0.1", 0, renderer); HttpClient client = client()) {
+            var gateway = new SsrGateway(URI.create("http://127.0.0.1:" + ssr.port() + "/render"));
+            var inertia = new Inertia("current", "Tasks", "", gateway);
+            var routes = new Router();
+            routes.get("/tasks", inertia.render("Tasks/Index", Map.of("title", SCRIPT_IN_TITLE)));
+            try (Application app = Application.start("127.0.0.1", 0, routes)) {
+                // When
+                var html = send(client, request(app, "/tasks").build());
+
+                // Then
+                assertThat(html.statusCode()).isEqualTo(200);
+                if (status == 200) {
+                    assertThat(html.body()).contains("<title>Rendered tasks</title>", "<h1>Rendered tasks</h1>");
+                } else {
+                    assertThat(html.body()).contains("<div id=\"app\"></div>").doesNotContain(SCRIPT_IN_TITLE);
+                    assertThat(embeddedPage(html.body()).at("/props/title").asText()).isEqualTo(SCRIPT_IN_TITLE);
+                }
+
+                var visit = send(client, inertiaRequest(app, "/tasks", "current").build());
+                assertThat(parse(visit.body()).path("component").asText()).isEqualTo("Tasks/Index");
+                assertThat(ssrCalls.get()).isEqualTo(1);
+            }
+        }
     }
 
     private static Application start() throws Exception {

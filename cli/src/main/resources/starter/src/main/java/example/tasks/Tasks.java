@@ -58,6 +58,10 @@ final class Tasks {
         return new Page(List.copyOf(rows.subList(0, Math.min(rows.size(), PAGE_SIZE))), page, hasNext);
     }
 
+    int countForOwner(long ownerId) {
+        return sql.fetchCount(TABLE, ownedBy(ownerId));
+    }
+
     Optional<OwnedTask> find(UUID id) {
         return sql.select(ID, TITLE, COMPLETED, OWNER_ID).from(TABLE).where(withId(id))
                 .fetchOptional(row -> new OwnedTask(task(row), row.get(OWNER_ID)));

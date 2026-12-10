@@ -19,13 +19,18 @@ export default function Recovery(props: Props) {
 
 function RecoveryForm({ mode, message, csrfToken, errors }: Props) {
     const linkPage = mode === 'reset' || mode === 'verify';
-    const [token] = useState(() => linkPage ? window.location.hash.slice(1) : '');
+    const [token, setToken] = useState<string | null>(null);
     const form = useForm({ email: '', password: '' });
     const action = mode === 'complete' ? null : actions[mode];
     const title = action?.title ?? message;
 
     useEffect(() => {
-        if (linkPage && window.location.hash) {
+        if (!linkPage) {
+            return;
+        }
+        const hash = window.location.hash;
+        setToken(hash.slice(1));
+        if (hash) {
             window.history.replaceState(window.history.state, '', window.location.pathname);
         }
     }, [linkPage]);
@@ -57,7 +62,7 @@ function RecoveryForm({ mode, message, csrfToken, errors }: Props) {
                 {action && message && <p role="status">{message}</p>}
                 {errors.token && <p role="alert">{errors.token}</p>}
                 {errors.password && <p role="alert">{errors.password}</p>}
-                {linkPage && !token && <p role="alert">Open the link from your email to continue.</p>}
+                {linkPage && token === '' && <p role="alert">Open the link from your email to continue.</p>}
                 {action && (!linkPage || token) && (
                     <form className="task-form" onSubmit={submit}>
                         {mode === 'forgot' && (

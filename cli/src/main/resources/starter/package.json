@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "build:ssr": "vite build --ssr frontend/ssr.tsx --outDir target/ssr",
     "test:browser": "playwright test"
   },
   "dependencies": {
