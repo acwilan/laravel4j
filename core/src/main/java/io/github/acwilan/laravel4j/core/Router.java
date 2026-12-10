@@ -23,6 +23,15 @@ public final class Router {
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
     private final Map<List<String>, Map<String, Route>> routes = new LinkedHashMap<>();
     private final Map<String, List<String>> namedRoutes = new HashMap<>();
+    private Broadcasting<?, ?> broadcasting;
+
+    /** Enables the WebSocket subscription endpoint at /broadcasting. */
+    public void broadcasting(Broadcasting<?, ?> broadcasting) {
+        if (this.broadcasting != null) {
+            throw new IllegalStateException("Broadcasting is already configured");
+        }
+        this.broadcasting = Objects.requireNonNull(broadcasting);
+    }
 
     public void on(String method, String path, Handler handler) {
         register(method, path, null, handler);
@@ -217,6 +226,10 @@ public final class Router {
 
     private static List<String> segments(String path) {
         return path == null || path.equals("/") ? List.of() : List.of(path.substring(1).split("/", -1));
+    }
+
+    Broadcasting<?, ?> broadcasting() {
+        return broadcasting;
     }
 
     Dispatch dispatcher() {

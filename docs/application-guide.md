@@ -478,6 +478,83 @@ order on the caller's thread. Each dispatch uses a snapshot of that class's
 listeners. The first listener failure propagates to the caller and ends that
 dispatch. Listeners shared by concurrent requests or jobs must be thread-safe.
 
+## Broadcast application events to browsers
+
+Add Jetty’s WebSocket server dependency when an application needs live updates.
+Use the same Jetty version as the installed Laravel4j release.
+
+```xml
+<dependency>
+    <groupId>org.eclipse.jetty.ee11.websocket</groupId>
+    <artifactId>jetty-ee11-websocket-jetty-server</artifactId>
+    <version>12.1.15</version>
+</dependency>
+```
+
+Register the transport on the application's router or in a service provider's
+`boot(router)` method. Public channels accept guests. Private and presence
+channels resolve the current user from the upgrade request and check the
+application's authorization policy for the selected channel. This example
+delegates to an existing report policy.
+
+```java
+record ReportUpdated(long reportId, String status) {}
+
+// Use the application's existing Authorization<SessionAuth.User, Ability>.
+authorization.register(Broadcasting.Channel.class, (user, ability, channel) ->
+        ability == Ability.VIEW && reports.byChannelName(channel.name())
+                .filter(report -> authorization.allows(Optional.of(user), ability, report))
+                .isPresent());
+
+var broadcasting = new Broadcasting<>(
+        Set.of("https://app.example.com"), auth::currentUser,
+        authorization, Ability.VIEW,
+        user -> new Broadcasting.Member(Long.toString(user.id()), Map.of()));
+
+broadcasting.listen(events, ReportUpdated.class, "report.updated",
+        event -> new Broadcasting.Channel(Broadcasting.Kind.PRIVATE, "reports." + event.reportId()),
+        event -> Map.of("id", event.reportId(), "status", event.status()));
+router.broadcasting(broadcasting);
+```
+
+Dispatch the event through the same `EventBus` once the underlying change is
+committed. Each broadcast uses the event name and payload projection you
+registered. Keep payloads and presence profiles limited to fields intended for
+everyone on the selected channel.
+
+Open one WebSocket per subscription. Use the same host as the app to send its
+session cookie, and configure the page's exact origin, including its scheme and
+any non-default port. A missing or disallowed origin, a guest on a protected
+channel, or a denied policy ends the handshake with HTTP 403.
+
+```js
+const url = new URL('/broadcasting', window.location.href);
+url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+url.search = new URLSearchParams({ kind: 'private', channel: 'reports.42' });
+const socket = new WebSocket(url);
+socket.addEventListener('message', ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.type === 'event' && message.event === 'report.updated') {
+    updateReport(message.data);
+  }
+});
+```
+
+Use `kind=public`, `kind=private`, or `kind=presence`. Channel names are
+case-sensitive, and the three kinds have separate subscriber lists. The server
+sends a `subscribed` message when the connection is ready. On a presence channel
+it then sends a `presence` message with a `members` array of `{id, data}` records
+and sends a fresh roster on connection changes. Open tabs sharing an ID appear
+as one member until the last connection closes. Close the socket on
+unsubscribe or sign-out. Policies are evaluated on each connection, so clients
+reconnect to establish a new subscription.
+
+The Jetty transport uses application-local state and this native browser
+WebSocket protocol. Each running JVM delivers its own events and maintains its
+own presence roster. See Laravel's [Broadcasting](https://laravel.com/php/docs/13.x/broadcasting)
+and [Reverb](https://laravel.com/php/docs/13.x/reverb) documentation for the
+corresponding PHP concepts.
+
 ## Carry context from a request into a job
 
 Each HTTP request starts with an empty `ExecutionContext`. Bind metadata around

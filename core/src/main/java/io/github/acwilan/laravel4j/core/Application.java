@@ -125,6 +125,9 @@ public final class Application implements AutoCloseable {
         sessions.setSameSite(HttpCookie.SameSite.LAX);
         sessions.setMaxInactiveInterval(30 * 60);
         context.addServlet(new ServletHolder(new DispatchServlet(router.dispatcher(), errors)), "/*");
+        if (router.broadcasting() != null) {
+            router.broadcasting().configure(context);
+        }
         server.setHandler(context);
 
         try {
