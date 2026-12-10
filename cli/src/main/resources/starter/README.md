@@ -1,6 +1,6 @@
 # {{APP_NAME}}
 
-A Tasks app built with Laravel4j, PostgreSQL, and Inertia + React.
+A Tasks app built with Laravel4j, PostgreSQL, and Inertia + {{FRONTEND}}.
 
 ## Run locally
 
@@ -16,8 +16,8 @@ java -jar target/{{APP_NAME}}.jar
 ```
 
 Open [http://127.0.0.1:8080/tasks](http://127.0.0.1:8080/tasks). Maven builds the
-React app and bundles its assets into the JAR. Create an account to manage your own tasks. Re-run `./mvnw package` and restart
-the app after changing Java or React code. Stop the database with
+{{FRONTEND}} app and bundles its assets into the JAR. Create an account to manage your own tasks. Re-run `./mvnw package` and restart
+the app after changing Java or {{FRONTEND}} code. Stop the database with
 `docker compose down`. Compose keeps database contents in its named volume.
 
 ### Application commands

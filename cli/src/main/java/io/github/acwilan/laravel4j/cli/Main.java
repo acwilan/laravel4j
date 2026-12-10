@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public final class Main {
-    private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name>";
+    private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name> [--starter <react|vue|server-rendered|api>]";
     private static final Pattern APP_NAME = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
 
     private Main() {
@@ -26,9 +26,18 @@ public final class Main {
                 || arguments.equals(List.of("new", "--help")) || arguments.equals(List.of("new", "-h"))) {
             System.out.println(USAGE);
             System.out.println("Create a new Laravel4j project in the current directory.");
+            System.out.println("The default starter is react.");
             return;
         }
-        if (args.length != 2 || !args[0].equals("new")) {
+        if ((args.length != 2 && args.length != 4) || !args[0].equals("new")
+                || (args.length == 4 && !args[2].equals("--starter"))) {
+            System.err.println(USAGE);
+            System.exit(2);
+        }
+
+        String starter = args.length == 4 ? args[3] : "react";
+        if (!List.of("react", "vue", "server-rendered", "api").contains(starter)) {
+            System.err.println("Unknown starter: " + starter);
             System.err.println(USAGE);
             System.exit(2);
         }
@@ -41,16 +50,16 @@ public final class Main {
 
         try {
             Path destination = Path.of(name).toAbsolutePath();
-            generate(destination, name);
+            generate(destination, name, starter);
             System.out.println("Created " + destination);
-            System.out.println("Open its README.md to start PostgreSQL, build, migrate, and run the app.");
+            System.out.println("Open its README.md for build and run instructions.");
         } catch (IOException exception) {
             System.err.println("Could not create " + name + ": " + exception.getMessage());
             System.exit(1);
         }
     }
 
-    private static void generate(Path destination, String name) throws IOException {
+    private static void generate(Path destination, String name, String starter) throws IOException {
         String version = Main.class.getPackage().getImplementationVersion();
         if (version == null) {
             throw new IOException("Run the packaged Laravel4j CLI JAR");
@@ -63,15 +72,27 @@ public final class Main {
         }
         List<Path> created = new ArrayList<>(List.of(destination));
         try {
-            for (String entry : entries) {
+            for (String line : entries) {
+                String[] fields = line.split(" ", 3);
+                if (!fields[0].equals("common") && !fields[0].equals(starter)
+                        && !(fields[0].equals("tasks") && List.of("react", "vue").contains(starter))
+                        && !(fields[0].equals("minimal") && List.of("server-rendered", "api").contains(starter))) {
+                    continue;
+                }
+                String entry = fields[1];
+                String source = fields.length == 3 ? fields[2] : entry;
                 String relative = entry.equals("gitignore") ? ".gitignore" : entry;
                 Path output = destination.resolve(relative);
                 createParents(output.getParent(), created);
-                byte[] content = resource("/starter/" + entry);
-                if (entry.equals("pom.xml") || entry.equals("README.md") || entry.equals("playwright.config.ts")) {
+                byte[] content = resource("/starter/" + source);
+                if (entry.equals("pom.xml") || entry.equals("README.md") || entry.equals("playwright.config.ts")
+                        || entry.equals("src/main/java/example/tasks/WebProvider.java")) {
                     content = new String(content, StandardCharsets.UTF_8)
                             .replace("{{APP_NAME}}", name)
                             .replace("{{FRAMEWORK_VERSION}}", version)
+                            .replace("{{BROWSER_ENTRY}}", starter.equals("vue") ? "frontend/main.ts" : "frontend/main.tsx")
+                            .replace("{{FRONTEND}}", starter.equals("vue") ? "Vue" : "React")
+                            .replace("{{FRAMEWORK_MODULE}}", starter.equals("server-rendered") ? "inertia" : "core")
                             .getBytes(StandardCharsets.UTF_8);
                 }
                 Files.createFile(output);
