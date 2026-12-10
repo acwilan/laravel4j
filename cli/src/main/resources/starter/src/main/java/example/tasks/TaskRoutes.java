@@ -50,12 +50,14 @@ final class TaskRoutes {
         if (user.isEmpty()) {
             return inertia.redirect(request, "/sign-in");
         }
-        var page = tasks.pageForOwner(user.get().id(), pageNumber(request));
+        long ownerId = user.get().id();
+        var page = tasks.pageForOwner(ownerId, pageNumber(request));
         if (page.number() > 1 && page.tasks().isEmpty()) {
             return inertia.redirect(request, "/tasks");
         }
         return inertia.render(request, "Tasks/Index", Map.of(
-                "tasks", page.tasks(), "pageNumber", page.number(), "hasNextPage", page.hasNext()));
+                "tasks", page.tasks(), "pageNumber", page.number(), "hasNextPage", page.hasNext(),
+                "taskCount", Inertia.defer(() -> tasks.countForOwner(ownerId))));
     }
 
     private static int pageNumber(Request request) {

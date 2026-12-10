@@ -7,7 +7,7 @@ import io.github.acwilan.laravel4j.messaging.SmtpTransport;
 import java.net.URI;
 import java.util.function.Function;
 
-record Settings(String host, int port, DatabaseSettings database, int poolSize, Mail mail) {
+record Settings(String host, int port, DatabaseSettings database, int poolSize, Mail mail, String ssrEndpoint) {
     static Settings from(Environment environment) {
         return from(environment, null, null);
     }
@@ -18,7 +18,8 @@ record Settings(String host, int port, DatabaseSettings database, int poolSize, 
                 port != null ? port : environment.getOrDefault("HTTP_PORT", "8080", value -> integer(value, 0, 65_535)),
                 database(environment),
                 DatabaseSettings.poolSize(environment, 10),
-                Mail.from(environment));
+                Mail.from(environment),
+                environment.getOrDefault("INERTIA_SSR_ENDPOINT", "", Function.identity()));
     }
 
     static DatabaseSettings database(Environment environment) {

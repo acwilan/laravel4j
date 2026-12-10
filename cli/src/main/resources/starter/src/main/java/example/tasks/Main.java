@@ -509,7 +509,8 @@ public final class Main implements Callable<Integer> {
     private void serve(Settings settings) throws Exception {
         var database = new DatabaseProvider(settings.database(), settings.poolSize());
         var providers = List.of(database,
-                new WebProvider(database, settings.mail().origin(), settings.mail().transport()),
+                new WebProvider(database, settings.mail().origin(), settings.mail().transport(),
+                        settings.ssrEndpoint()),
                 new GreetingProvider());
         try (Application app = Application.start(settings.host(), settings.port(), providers)) {
             Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
