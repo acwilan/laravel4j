@@ -177,35 +177,40 @@ test('the task index links between pages', async ({ page }) => {
 
 test('loads deferred props and reloads only the task count', async ({ page }) => {
     // Given
-    const taskCountReload = (response: Response) =>
-        new URL(response.url()).pathname === '/tasks'
-        && response.request().headers()['x-inertia-partial-component'] === 'Tasks/Index'
-        && response.request().headers()['x-inertia-partial-data'] === 'taskCount';
+    const taskPage = '/tasks?protocol=partial';
+    const taskCountReload = (response: Response) => {
+        const url = new URL(response.url());
+        return url.pathname + url.search === taskPage
+            && response.request().headers()['x-inertia-partial-component'] === 'Tasks/Index'
+            && response.request().headers()['x-inertia-partial-data'] === 'taskCount';
+    };
+    const nextTaskCount = () => page.waitForResponse(taskCountReload).then(async (response) => ({
+        status: response.status(),
+        data: await response.json(),
+    }));
 
     // When the official client boots from the document and then reloads one prop
-    const [deferred, document] = await Promise.all([
-        page.waitForResponse(taskCountReload),
-        page.goto('/tasks'),
+    const [deferred, html] = await Promise.all([
+        nextTaskCount(),
+        page.goto(taskPage).then(response => response!.text()),
     ]);
     await expect(page.getByText('Total tasks: 0')).toBeVisible();
     const [reloaded] = await Promise.all([
-        page.waitForResponse(taskCountReload),
+        nextTaskCount(),
         page.getByRole('button', { name: 'Refresh task count' }).click(),
     ]);
 
     // Then
-    const html = await document!.text();
     if (process.env.PLAYWRIGHT_EXPECT_SSR === 'true') {
         expect(html).toContain('data-server-rendered');
         expect(html).toContain('<h1>Tasks</h1>');
     } else {
         expect(html).toContain('<div id="app"></div>');
     }
-    for (const response of [deferred, reloaded]) {
-        expect(response.status()).toBe(200);
-        const pageData = await response.json();
-        expect(pageData.props).toEqual({ taskCount: 0, csrfToken: expect.any(String), errors: {} });
-        expect(pageData.deferredProps).toBeUndefined();
+    for (const { status, data } of [deferred, reloaded]) {
+        expect(status).toBe(200);
+        expect(data.props).toEqual({ taskCount: 0, csrfToken: expect.any(String), errors: {} });
+        expect(data.deferredProps).toBeUndefined();
     }
     await expect(page.getByText('No tasks yet.')).toBeVisible();
 });
