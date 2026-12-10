@@ -62,13 +62,13 @@ jobs:
         if: inputs.published-version == ''
         working-directory: demo
         run: docker compose --profile queues up -d --wait
-      - name: Verify shared PostgreSQL sessions
+      - name: Verify PostgreSQL sessions and API authentication
         if: inputs.published-version == ''
         env:
           SESSION_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/postgres
           DB_USER: laravel4j
           DB_PASSWORD: laravel4j
-        run: ./mvnw -B -ntp -pl inertia -am test -Dtest=PostgresSessionTest -Dsurefire.failIfNoSpecifiedTests=false
+        run: ./mvnw -B -ntp -pl inertia -am test -Dtest=PostgresSessionTest,PostgresApiAuthTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Build starter and run HTTP feature tests
         working-directory: demo
         env:

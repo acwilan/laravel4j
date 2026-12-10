@@ -47,4 +47,8 @@ public final class Session {
             return value;
         }
     }
+
+    String id() {
+        return session.getId();
+    }
 }

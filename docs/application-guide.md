@@ -166,6 +166,107 @@ revokes the account's sign-ins. `verifyEmail(token)` consumes a verification lin
 and marks the address verified. Both return false for expired or already redeemed
 links. Read the account's current state with `emailVerified(user)`.
 
+## API tokens and provider sign-in
+
+Apply `io/github/acwilan/laravel4j/core/api-auth.sql` from the core JAR as a
+new application migration after the session-authentication tables. Use the
+same PostgreSQL data source for `SessionAuth`, `ApiTokens`, and `OAuthSignIn`.
+
+### Scoped API tokens
+
+Call `tokens.issue(user, scopes)` after authenticating the issuing account
+and checking which scopes it may grant. Protect browser-based issuance and
+revocation routes with CSRF. Return the token ID and secret once over HTTPS
+with `Cache-Control: no-store`. The database stores a SHA-256 digest of the
+secret. Keep bearer credentials out of URLs and logs.
+
+Clients send `Authorization: Bearer <secret>`. Protect each route by passing
+its required scopes to `requireScopes`. The wrapper returns 401 for missing or
+invalid credentials and 403 when any required scope is missing. Use the token's
+user with your authorization policies to check access to individual resources.
+
+```java
+var tokens = new ApiTokens(dataSource);
+router.get("/api/account", tokens.requireScopes(Set.of("account:read"),
+        (request, principal) -> Response.json(200, principal.user())));
+```
+
+Revoke a token by calling `tokens.revoke(currentUser, tokenId)` from the
+owner's account. Revocation takes effect on the next authentication check
+across instances. Tokens remain valid until revoked or their account is
+deleted. Session sign-out and password reset affect browser sessions
+independently of API tokens.
+
+### OAuth provider sign-in
+
+Register a GitHub OAuth App with an exact HTTPS callback URL such as
+`https://app.example.com/oauth/github/callback`. Supply its client ID and
+secret from server-side configuration. Use a stable provider key and a
+dedicated callback route for each additional provider. Implement
+`OAuthSignIn.Provider` with an OAuth client library that supports the
+authorization code flow with S256 PKCE. Return the stable provider account
+ID from the authenticated provider response.
+
+```java
+var github = new GitHubOAuthProvider(clientId, clientSecret, callbackUrl);
+var oauth = new OAuthSignIn(dataSource, auth, Map.of("github", github));
+
+router.get("/oauth/github", request -> oauth.beginSignIn(request, "github"));
+router.group("/", inertia.middleware(), routes -> {
+    routes.post("/account/link/github", request -> {
+        var redirect = oauth.beginLink(request, "github");
+        return Response.empty(409)
+                .withHeader("X-Inertia-Location", redirect.headers().get("Location"))
+                .withHeader("Cache-Control", "no-store");
+    });
+});
+router.get("/oauth/github/callback", request -> {
+    var result = oauth.complete(request, "github");
+    return Response.redirect(result == OAuthSignIn.Result.LINKED ? "/account" : "/")
+            .withHeader("Cache-Control", "no-store")
+            .withHeader("Referrer-Policy", "no-referrer");
+});
+```
+
+Ask users to sign in locally and explicitly choose **Link GitHub** in account
+settings. Use a regular browser navigation for guest sign-in and an Inertia
+POST with the app's CSRF token for linking. The 409 response tells the Inertia
+client to navigate to the provider. The link callback requires the
+same signed-in account and browser session. A provider account can belong to
+only one local account, and each local account can link one identity per
+provider. A guest can sign in through an existing link. An unlinked identity
+receives 403 even if its provider email matches a local account. Successful
+provider sign-in rotates the session ID.
+
+Each attempt expires after ten minutes and is bound to the initiating session,
+provider, and account context. Only the latest attempt for that session and
+provider is valid. The callback consumes the state before contacting the
+provider. Restart the flow after a denied or failed exchange. Keep callback
+query strings, client secrets, and provider tokens out of logs, including
+reverse-proxy logs. Schedule periodic cleanup with
+`DELETE FROM laravel4j_oauth_attempts WHERE expires_at <= clock_timestamp()`.
+
+### Full OAuth authorization servers
+
+When third-party clients need delegated access, consent, or refresh tokens,
+run an established authorization server such as Keycloak alongside Laravel4j.
+Register clients and define scopes and audiences there. In Laravel4j, put a
+resource-server middleware in front of the delegated API routes. Use an
+established verifier to validate signed access tokens against the issuer's
+configured keys, allowed algorithms, issuer, audience, and time claims. For
+opaque access tokens, use authenticated introspection against the configured
+issuer and require an active token for your API. Map the verified issuer and
+subject to an application account, then apply scopes and application policies.
+The authorization server owns token issuance, consent, rotation, and revocation.
+See [Keycloak's OpenID Connect integration guide](https://www.keycloak.org/securing-apps/oidc-layers)
+for discovery, key, and introspection endpoints.
+
+The corresponding Laravel 13 workflows are described in
+[Authentication](https://laravel.com/php/docs/13.x/authentication),
+[Sanctum](https://laravel.com/php/docs/13.x/sanctum),
+[Socialite](https://laravel.com/php/docs/13.x/socialite), and
+[Passport](https://laravel.com/php/docs/13.x/passport).
+
 ## Authorization policies
 
 Create an `Authorization<User, Ability>` registry during startup and register a
