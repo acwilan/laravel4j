@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 
 const actions = {
     forgot: { title: 'Forgot password', submit: 'Send reset link', path: '/forgot-password' },
@@ -26,7 +26,11 @@ function readToken() {
         const hash = window.location.hash;
         token.value = hash.slice(1);
         if (hash) {
-            window.history.replaceState(window.history.state, '', window.location.pathname);
+            router.replace({
+                url: window.location.pathname + window.location.search,
+                preserveScroll: true,
+                preserveState: true,
+            });
         }
     }
 }
