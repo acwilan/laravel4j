@@ -1,55 +1,73 @@
-gitignore
-mvnw
-mvnw.cmd
-.mvn/wrapper/maven-wrapper.properties
-README.md
-pom.xml
-compose.yaml
-package.json
-package-lock.json
-tsconfig.json
-vite.config.ts
-playwright.config.ts
-frontend/main.tsx
-frontend/appOptions.ts
-frontend/ssr.tsx
-frontend/styles.css
-frontend/pages/Index.tsx
-frontend/pages/Form.tsx
-frontend/pages/Account.tsx
-browser/tasks.spec.ts
-src/main/java/example/tasks/Main.java
-src/main/java/example/tasks/Settings.java
-src/main/java/example/tasks/DatabaseProvider.java
-src/main/java/example/tasks/WebProvider.java
-src/main/java/example/tasks/AccountRoutes.java
-src/main/java/example/tasks/Task.java
-src/main/java/example/tasks/TaskInput.java
-src/main/java/example/tasks/Tasks.java
-src/main/java/example/tasks/TaskRoutes.java
-src/main/java/example/tasks/TaskPolicy.java
-src/main/resources/db/migration/V1__create_tasks.sql
-src/main/resources/db/migration/V2__add_task_ownership.sql
-src/test/java/example/tasks/SettingsTest.java
-src/test/java/example/tasks/TasksIT.java
-src/test/java/example/tasks/QueueBackendIT.java
-src/test/java/example/tasks/QueueIT.java
-frontend/pages/Recovery.tsx
-src/main/resources/db/migration/V3__add_account_recovery.sql
-src/main/resources/db/migration/V4__record_task_creations.sql
-src/main/resources/db/migration/V5__create_job_queue.sql
-src/main/resources/db/migration/V6__add_queue_operations.sql
-src/main/resources/db/migration/V7__create_cache_store.sql
-src/test/java/example/tasks/InertiaTestClient.java
-src/test/java/example/tasks/PostgresFixture.java
-src/main/java/example/tasks/TaskFactory.java
-src/main/java/example/tasks/DemoSeeder.java
-src/main/java/example/tasks/Prompts.java
-src/test/java/example/tasks/CommandsTest.java
-src/main/java/example/tasks/SourceGenerator.java
-src/main/java/example/tasks/extension/GreetingProvider.java
-src/test/java/example/tasks/SourceGeneratorTest.java
-frontend/about.css
-src/main/resources/views/about.ftlh
-src/main/resources/views/layout.ftlh
-src/main/resources/views/footer.ftlh
+common gitignore
+common mvnw
+common mvnw.cmd
+common .mvn/wrapper/maven-wrapper.properties
+tasks README.md
+tasks pom.xml
+tasks compose.yaml
+react package.json
+react package-lock.json
+react tsconfig.json
+react vite.config.ts
+tasks playwright.config.ts
+react frontend/main.tsx
+react frontend/appOptions.ts
+react frontend/ssr.tsx
+tasks frontend/styles.css
+react frontend/pages/Index.tsx
+react frontend/pages/Form.tsx
+react frontend/pages/Account.tsx
+tasks browser/tasks.spec.ts
+tasks src/main/java/example/tasks/Main.java
+tasks src/main/java/example/tasks/Settings.java
+tasks src/main/java/example/tasks/DatabaseProvider.java
+tasks src/main/java/example/tasks/WebProvider.java
+tasks src/main/java/example/tasks/AccountRoutes.java
+tasks src/main/java/example/tasks/Task.java
+tasks src/main/java/example/tasks/TaskInput.java
+tasks src/main/java/example/tasks/Tasks.java
+tasks src/main/java/example/tasks/TaskRoutes.java
+tasks src/main/java/example/tasks/TaskPolicy.java
+tasks src/main/resources/db/migration/V1__create_tasks.sql
+tasks src/main/resources/db/migration/V2__add_task_ownership.sql
+tasks src/test/java/example/tasks/SettingsTest.java
+tasks src/test/java/example/tasks/TasksIT.java
+tasks src/test/java/example/tasks/QueueBackendIT.java
+tasks src/test/java/example/tasks/QueueIT.java
+react frontend/pages/Recovery.tsx
+tasks src/main/resources/db/migration/V3__add_account_recovery.sql
+tasks src/main/resources/db/migration/V4__record_task_creations.sql
+tasks src/main/resources/db/migration/V5__create_job_queue.sql
+tasks src/main/resources/db/migration/V6__add_queue_operations.sql
+tasks src/main/resources/db/migration/V7__create_cache_store.sql
+tasks src/test/java/example/tasks/InertiaTestClient.java
+tasks src/test/java/example/tasks/PostgresFixture.java
+tasks src/main/java/example/tasks/TaskFactory.java
+tasks src/main/java/example/tasks/DemoSeeder.java
+tasks src/main/java/example/tasks/Prompts.java
+tasks src/test/java/example/tasks/CommandsTest.java
+tasks src/main/java/example/tasks/SourceGenerator.java
+tasks src/main/java/example/tasks/extension/GreetingProvider.java
+tasks src/test/java/example/tasks/SourceGeneratorTest.java
+tasks frontend/about.css
+tasks src/main/resources/views/about.ftlh
+tasks src/main/resources/views/layout.ftlh
+tasks src/main/resources/views/footer.ftlh
+vue frontend/appOptions.ts vue/frontend/appOptions.ts
+vue frontend/main.ts vue/frontend/main.ts
+vue frontend/pages/Account/Form.vue vue/frontend/pages/Account/Form.vue
+vue frontend/pages/Tasks/Form.vue vue/frontend/pages/Tasks/Form.vue
+vue frontend/pages/Tasks/Index.vue vue/frontend/pages/Tasks/Index.vue
+vue frontend/pages/Account/Recovery.vue vue/frontend/pages/Account/Recovery.vue
+vue frontend/ssr.ts vue/frontend/ssr.ts
+vue package-lock.json vue/package-lock.json
+vue package.json vue/package.json
+vue tsconfig.json vue/tsconfig.json
+vue vite.config.ts vue/vite.config.ts
+minimal pom.xml minimal/pom.xml
+minimal src/main/java/example/app/Main.java minimal/Main.java
+server-rendered README.md server-rendered/README.md
+server-rendered src/main/java/example/app/Routes.java server-rendered/Routes.java
+server-rendered src/main/resources/views/home.ftlh server-rendered/home.ftlh
+api README.md api/README.md
+api src/main/java/example/app/Routes.java api/Routes.java

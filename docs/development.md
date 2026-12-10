@@ -140,8 +140,29 @@ docker compose down
 ```
 
 The browser suite verifies deferred props and partial reloads using the
-official React client. To verify the client-side fallback with SSR configured,
-point the test server at an unused local port:
+official Inertia client. Repeat the generated-app checks in a fresh directory
+with `new demo-vue --starter vue` to verify the Vue client. Stop the React
+starter's PostgreSQL service before bringing up the Vue starter's service on
+the same port.
+
+The server-rendered and API-only starters build with Java 25. The verification
+workflow builds each app independently and checks its first route. From the
+scratch directory above, use the same smoke tests locally:
+
+```sh
+cd "$scratch_dir"
+for starter in server-rendered api; do
+  java -jar "$framework_dir/cli/target/laravel4j-cli.jar" new "$starter" --starter "$starter"
+  (
+    cd "$starter"
+    ./mvnw verify
+    bash "$framework_dir/.github/scripts/smoke-starter.sh" "$starter" "target/$starter.jar"
+  )
+done
+```
+
+In either Tasks starter, point the test server at an unused local port to verify the client-side
+fallback with SSR configured:
 
 ```sh
 INERTIA_SSR_ENDPOINT=http://127.0.0.1:13715/render npm run test:browser

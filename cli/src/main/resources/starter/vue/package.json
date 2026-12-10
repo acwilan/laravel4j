@@ -1,0 +1,25 @@
+{
+  "name": "laravel4j-starter",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build",
+    "build:ssr": "vite build --ssr frontend/ssr.ts --outDir target/ssr",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@inertiajs/vue3": "3.11.0",
+    "vue": "3.5.39"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "vue-tsc": "3.4.1"
+  }
+}

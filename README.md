@@ -27,6 +27,18 @@ Open [Tasks](http://127.0.0.1:8080/tasks). The generated project includes its ow
 Maven wrapper and README with configuration and test instructions. On Windows,
 use `mvnw.cmd` in place of `./mvnw`.
 
+Choose a starter explicitly by adding `--starter <name>` after the app name.
+
+| Starter | Generated app | Build requirements |
+| --- | --- | --- |
+| `react` (default) | Authenticated Tasks with Inertia and React | Java 25, Node.js 24, PostgreSQL 18 |
+| `vue` | Authenticated Tasks with Inertia and Vue | Java 25, Node.js 24, PostgreSQL 18 |
+| `server-rendered` | FreeMarker welcome page at `/` | Java 25 |
+| `api` | JSON endpoint at `/api/status` | Java 25 |
+
+For example, run `java -jar cli/target/laravel4j-cli.jar new demo-api --starter api`
+to generate the API starter. Its README shows how to build and run the app.
+
 ## Write application code
 
 Register routes at startup and give handlers their dependencies through ordinary

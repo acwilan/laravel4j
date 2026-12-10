@@ -37,7 +37,7 @@ final class WebProvider implements ServiceProvider {
 
     @Override
     public void register() throws IOException {
-        assets = ViteAssets.load(WebProvider.class.getClassLoader(), "web", "frontend/main.tsx");
+        assets = ViteAssets.load(WebProvider.class.getClassLoader(), "web", "{{BROWSER_ENTRY}}");
         validation = new Validation();
     }
 
