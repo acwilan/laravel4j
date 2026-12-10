@@ -2,6 +2,7 @@ package example.tasks;
 
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.DatabaseSettings;
+import io.github.acwilan.laravel4j.messaging.SmtpTransport;
 
 import java.net.URI;
 import java.util.function.Function;
@@ -45,6 +46,10 @@ record Settings(String host, int port, DatabaseSettings database, int poolSize, 
         @Override
         public String toString() {
             return "Mail[redacted]";
+        }
+
+        SmtpTransport transport() {
+            return new SmtpTransport(host, port, from, startTls, username, password);
         }
 
         static Mail from(Environment environment) {

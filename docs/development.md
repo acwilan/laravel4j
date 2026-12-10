@@ -112,6 +112,13 @@ Omit `DATABASE_CONTAINER_TESTS` to run the in-memory cases alone. The suite
 checks expiration, atomic insertion and acquisition, and release by owner
 token across store instances.
 
+## Verify mail and notifications
+
+Run `./mvnw -pl messaging -am test` for channel routing and the in-memory
+fakes. The generated app's feature suite exercises account links with the mail
+fake and runs queued notification delivery and failure reporting against
+PostgreSQL.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch
