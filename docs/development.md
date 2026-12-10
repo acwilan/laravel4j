@@ -25,11 +25,15 @@ commands.
 | [core](../core/pom.xml) | Typed environment configuration, provider and Jetty lifecycle, routing, middleware, HTTP types, sessions, and validation | `EnvironmentTest`, `RouterTest`, `ApplicationTest`, `RequestTest` |
 | [database](../database/pom.xml) | PostgreSQL environment settings, HikariCP pooling, and jOOQ transactions | Generated app `SettingsTest` and `TasksIT` |
 | [inertia](../inertia/pom.xml) | HTML and JSON page responses, asset versions, redirects, CSRF, and validation errors | `InertiaTest` |
+| [storage](../storage/pom.xml) | Local and S3 file storage, bounded image decoding, and transforms | `LocalStorageTest`, `S3StorageTest`, `ImagesTest` |
 | [cli](../cli/pom.xml) | Executable project generator and the files copied into each starter | Generate a fresh app and run its settings, HTTP, and browser tests |
 
 Run `./mvnw -pl core -am test` for core changes or
 `./mvnw -pl inertia -am test` for adapter changes. Both modules exercise HTTP
 against embedded Jetty on an available local port.
+
+Run `./mvnw -pl storage -am test` for storage and image changes. The S3 test
+uses a loopback HTTP endpoint and synthetic credentials.
 
 `ConcurrencyTest` exercises bounded virtual-thread batches and cancellation.
 `ProcessesTest` launches a Java subprocess to verify argument handling, output,

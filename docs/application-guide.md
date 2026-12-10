@@ -904,6 +904,71 @@ to omit it.
 var preview = UnicodeText.truncate("👩🏽‍💻 Café", 1, "…"); // "👩🏽‍💻…"
 ```
 
+## Store uploaded files and images
+
+Add `io.github.acwilan.laravel4j:laravel4j-storage` at the same version as
+Laravel4j core. Inject a `FileStorage` into your handlers to use the same
+`put`, `open`, and `delete` operations on either backend. See Laravel's
+[File Storage](https://laravel.com/php/docs/13.x/filesystem) and
+[Image Manipulation](https://laravel.com/php/docs/13.x/images) guides for the
+workflows these APIs follow.
+
+```java
+import io.github.acwilan.laravel4j.storage.FileStorage;
+import io.github.acwilan.laravel4j.storage.Images;
+import io.github.acwilan.laravel4j.storage.LocalStorage;
+
+FileStorage disk = new LocalStorage(Path.of("var", "uploads"));
+```
+
+In a multipart handler, after validating that an upload is present, pick a
+key on the server and save the bytes. For an image upload, decode and transform
+it before writing the derivative.
+
+```java
+var upload = request.files().get("photo").getFirst();
+String key = "avatars/" + UUID.randomUUID() + ".png";
+var thumbnail = Images.read(upload.bytes()).cover(256, 256);
+disk.put(key, thumbnail.png(), "image/png");
+
+try (var contents = disk.open(key)) {
+    contents.transferTo(destination);
+}
+
+// When the application no longer needs the file:
+disk.delete(key);
+```
+
+For a general attachment, call `disk.put(key, upload.bytes(), contentType)`
+with a media type selected by your application, or pass `null`. Local storage
+stores the bytes. S3 also records the supplied content type. Keep local disks
+in an application-controlled directory outside public assets. Keys use
+slash-separated segments starting with an ASCII letter, digit, underscore, or
+hyphen. The remaining characters may also include periods, and segments cannot
+end in a period. Keys are limited to 1,024 characters and segments to 255.
+Opening a missing file raises `NoSuchFileException`. Deleting one is harmless.
+Close every stream returned by `open`.
+
+To switch to an existing S3 bucket, construct
+`new S3Storage(client, bucket)` with a synchronous AWS SDK `S3Client`.
+For AWS S3, configure the SDK region and use its default credentials chain.
+For an S3-compatible service, configure its endpoint, region, and credentials,
+and enable `forcePathStyle(true)` if required. For providers that only accept
+required checksums, set `requestChecksumCalculation(WHEN_REQUIRED)` and
+`responseChecksumValidation(WHEN_REQUIRED)` on the SDK builder. Close the
+shared client at application shutdown. SDK service and transport errors
+propagate to the caller.
+
+Image decoding uses Java Image I/O. It accepts JPEG and PNG from bytes, a
+stream, or a storage key. It reads one frame, ignores orientation metadata,
+and caps encoded input at 8 MiB. Source images and transform boxes are limited
+to 4,096 pixels per side and 8,000,000 total pixels. `fit` preserves aspect
+ratio without enlarging the image. `cover` center-crops and scales to the
+requested dimensions. Both can produce PNG bytes via `png()`. These limits
+apply per image. The multipart body limits still apply when the image comes
+from an HTTP upload. Treat an `IOException` during decoding as an invalid
+image or read failure and handle storage I/O failures separately in the handler.
+
 ## Add Redis or MongoDB
 
 The generated Tasks application uses PostgreSQL. To use Redis or MongoDB in

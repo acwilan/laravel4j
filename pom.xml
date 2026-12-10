@@ -37,6 +37,7 @@
         <module>database</module>
         <module>redis</module>
         <module>mongodb</module>
+        <module>storage</module>
         <module>cli</module>
     </modules>
 
