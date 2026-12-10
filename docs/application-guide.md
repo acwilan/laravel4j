@@ -820,6 +820,19 @@ submitting a protected mutation. The starter's `useForm` calls show how to send
 the header and display field errors. A request with a missing or invalid token
 receives `403`.
 
+### Validate a task before submitting
+
+Send the task JSON to `POST /tasks` or `PATCH /tasks/{id}` with
+`X-Validate-Only: true` and the usual `X-CSRF-Token` header. Use a plain
+`fetch` request with `Content-Type: application/json` for inline feedback.
+The route checks the signed-in account or task ownership and applies the
+same `TaskInput` normalization and validation rules as a save.
+
+Valid input receives an empty `204`. Invalid input receives a JSON `422`
+with a `message` and an `errors` object that maps field names to arrays of
+messages. Validation-only requests skip the write and leave the job queue
+untouched. Submit through the normal Inertia form to save the task.
+
 ### Reload and defer props
 
 For a same-component visit, the official client can request a subset with

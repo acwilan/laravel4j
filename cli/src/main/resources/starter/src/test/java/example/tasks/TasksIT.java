@@ -500,6 +500,66 @@ final class TasksIT {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void validatesTaskWithoutSavingOrDispatchingJobs(boolean editing) throws Exception {
+        // Given
+        try (var app = start("validate-only"); var db = new Database(database.settings(), 1)) {
+            app.register();
+            var existing = Map.of("title", "Existing task", "completed", false);
+            assertRedirect(app.mutate("POST", "/tasks", existing, true), 303, "/tasks");
+            String taskPath = "/tasks/" + findTask(app.visit("/tasks"), "Existing task").path("id").asText();
+            String path = editing ? taskPath : "/tasks";
+            String method = editing ? "PATCH" : "POST";
+            String formPath = editing ? taskPath + "/edit" : "/tasks/new";
+            var tasksBefore = db.sql().fetch("SELECT * FROM tasks");
+            var creationsBefore = db.sql().fetch("SELECT * FROM task_creations");
+            var jobsBefore = db.sql().fetch("SELECT * FROM laravel4j_jobs");
+
+            // When the browser checks an invalid draft and then corrects it
+            var invalid = app.client.validate(method, path, Map.of("title", " "), true);
+            var valid = app.client.validate(method, path, Map.of("title", "  Corrected task  ", "completed", true), true);
+
+            // Then
+            assertThat(invalid.statusCode()).isEqualTo(422);
+            assertThat(invalid.headers().firstValue("Location")).isEmpty();
+            assertThat(page(invalid.body()).at("/errors/title/0").asText()).isEqualTo("Enter a title.");
+            assertThat(page(invalid.body()).at("/errors/completed/0").asText()).isEqualTo("Choose a completion status.");
+            assertThat(valid.statusCode()).isEqualTo(204);
+            assertThat(valid.body()).isEmpty();
+            assertThat(page(app.visit(formPath).body()).at("/props/errors").isEmpty()).isTrue();
+            assertThat(db.sql().fetch("SELECT * FROM tasks")).isEqualTo(tasksBefore);
+            assertThat(db.sql().fetch("SELECT * FROM task_creations")).isEqualTo(creationsBefore);
+            assertThat(db.sql().fetch("SELECT * FROM laravel4j_jobs")).isEqualTo(jobsBefore);
+        }
+    }
+
+    @Test
+    void rejectsValidationWithoutCsrf() throws Exception {
+        // Given
+        try (var app = start("validate-csrf")) {
+            app.register();
+
+            // When
+            var response = app.client.validate("POST", "/tasks", Map.of(), false);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void rejectsGuestValidationForTaskCreation() throws Exception {
+        // Given
+        try (var guest = start("validate-guest")) {
+            // When
+            var response = guest.client.validate("POST", "/tasks", Map.of(), true);
+
+            // Then
+            assertThat(response.statusCode()).isEqualTo(401);
+        }
+    }
+
     @Test
     void authenticatesTheSameAccountIndependentlyInTwoFixtures() throws Exception {
         // Given an authenticated browser with a task in the first fixture
@@ -635,6 +695,7 @@ final class TasksIT {
             var list = visitor.visit("/tasks");
             var read = visitor.visit(path + "/edit");
             var update = visitor.mutate("PATCH", path, Map.of("title", "Unauthorized update", "completed", true), true);
+            var validation = visitor.client.validate("PATCH", path, Map.of(), true);
             var delete = visitor.mutate("DELETE", path, Map.of(), true);
 
             // Then
@@ -655,6 +716,7 @@ final class TasksIT {
             }
             assertThat(read.statusCode()).isEqualTo(404);
             assertThat(update.statusCode()).isEqualTo(404);
+            assertThat(validation.statusCode()).isEqualTo(404);
             assertThat(delete.statusCode()).isEqualTo(404);
             assertThat(findTask(owner.visit("/tasks"), title).path("completed").asBoolean()).isFalse();
         }

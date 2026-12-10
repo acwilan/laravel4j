@@ -70,6 +70,17 @@ final class InertiaTestClient implements AutoCloseable {
         assertThat(response.headers().firstValue("Location")).contains(location);
     }
 
+    HttpResponse<String> validate(String method, String path, Map<String, ?> data, boolean csrf)
+            throws IOException, InterruptedException {
+        var request = request(path).method(method, HttpRequest.BodyPublishers.ofString(Json.write(data)))
+                .header("Content-Type", "application/json")
+                .header("X-Validate-Only", "true");
+        if (csrf) {
+            request.header("X-CSRF-Token", token);
+        }
+        return send(request.build());
+    }
+
     static void assertValidationError(HttpResponse<String> response, String field, String message) throws IOException {
         assertThat(response.statusCode()).withFailMessage(response::body).isEqualTo(200);
         assertThat(page(response.body()).path("props").path("errors").path(field).textValue())
