@@ -79,6 +79,32 @@ final class TasksIT {
     }
 
     @Test
+    void rendersThePackagedAboutPageAndServesItsStylesheet() throws Exception {
+        // Given
+        var stylesheetLink = Pattern.compile("href=\"(/assets/about-[a-zA-Z0-9_-]+\\.css)\"");
+        try (var app = start("about-page")) {
+            // When
+            var page = app.visit("/about");
+            var stylesheet = stylesheetLink.matcher(page.body());
+            assertThat(stylesheet.find()).isTrue();
+            var asset = app.visit(stylesheet.group(1));
+
+            // Then
+            assertThat(page.statusCode()).isEqualTo(200);
+            assertThat(page.headers().firstValue("Content-Type")).hasValueSatisfying(
+                    value -> assertThat(value).startsWith("text/html"));
+            assertThat(page.body()).containsSubsequence(
+                    "<!doctype html>", "<title>Tasks &amp; Laravel4j</title>",
+                    "<main>", "<h1>Tasks &amp; Laravel4j</h1>", "</main>",
+                    "<footer><a href=\"/tasks\">Open Tasks</a></footer>");
+            assertThat(asset.statusCode()).isEqualTo(200);
+            assertThat(asset.headers().firstValue("Content-Type")).hasValueSatisfying(
+                    value -> assertThat(value).startsWith("text/css"));
+            assertThat(asset.body()).contains("color-scheme");
+        }
+    }
+
+    @Test
     @EnabledOnOs({OS.LINUX, OS.MAC})
     void packagedWebAndWorkerStopIndependently() throws Exception {
         // Given

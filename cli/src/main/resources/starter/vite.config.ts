@@ -7,6 +7,6 @@ export default defineConfig({
         outDir: 'target/classes/web',
         emptyOutDir: true,
         manifest: true,
-        rolldownOptions: { input: 'frontend/main.tsx' },
+        rolldownOptions: { input: ['frontend/main.tsx', 'frontend/about.css'] },
     },
 });

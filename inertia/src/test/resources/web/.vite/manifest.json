@@ -1,0 +1,5 @@
+{
+  "main.js": { "file": "assets/main-123.js" },
+  "style.css": { "file": "assets/style-abc.css" },
+  "invalid.css": { "file": "assets/../invalid.css" }
+}

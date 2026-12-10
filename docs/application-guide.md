@@ -309,6 +309,32 @@ or inject `NotificationFake` as the sender and assert on `deliveries()` to check
 the notification before channel delivery. Both fakes capture deliveries in
 memory and require no external service.
 
+### Render server-side HTML
+
+The starter's `/about` route renders a FreeMarker template from
+`src/main/resources/views`. Create one `Views` instance with your application
+class loader and the same `ViteAssets` instance used to mount the asset route.
+
+```java
+var views = new Views(WebProvider.class.getClassLoader(), "views", assets);
+router.get("/about", request -> views.render("about.ftlh", Map.of("title", "About Tasks")));
+```
+
+Import a layout macro with `<#import "layout.ftlh" as layout>` and call it with
+`<@layout.page title=title>…</@layout.page>`. In the layout, `<#nested>`
+renders that page content and `<#include "footer.ftlh">` renders the shared
+partial. FreeMarker escapes interpolated values in HTML text and quoted
+attributes. Keep the template names and sources application-controlled.
+
+Use `${viteAsset('frontend/about.css')}` in a stylesheet link to resolve the
+hashed URL from the packaged Vite manifest. Java code can call
+`assets.url("frontend/about.css")` for the same URL. The key must appear in the
+build manifest. For example, the starter lists `frontend/about.css` as a Vite
+input. A missing key fails rendering with an error identifying that key.
+
+Rebuild with `./mvnw package` after changing templates or Vite inputs. The
+Tasks routes continue to use Inertia for their React pages.
+
 ### Load a package extension
 
 A library can expose a public class implementing

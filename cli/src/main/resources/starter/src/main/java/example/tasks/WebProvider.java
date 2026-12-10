@@ -8,9 +8,11 @@ import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.Validation;
 import io.github.acwilan.laravel4j.inertia.Inertia;
 import io.github.acwilan.laravel4j.inertia.ViteAssets;
+import io.github.acwilan.laravel4j.inertia.Views;
 import io.github.acwilan.laravel4j.messaging.MailTransport;
 
 import java.io.IOException;
+import java.util.Map;
 
 final class WebProvider implements ServiceProvider {
     private final DatabaseProvider database;
@@ -36,6 +38,8 @@ final class WebProvider implements ServiceProvider {
     public void boot(Router router) {
         Health.mount(router, "/health/live", "/health/ready", database::isReady);
         assets.mount(router);
+        var views = new Views(WebProvider.class.getClassLoader(), "views", assets);
+        router.get("/about", request -> views.render("about.ftlh", Map.of("title", "Tasks & Laravel4j")));
         var inertia = new Inertia(assets, "Tasks");
         var authorization = new Authorization<User, TaskPolicy.Ability>();
         authorization.register(Tasks.OwnedTask.class, new TaskPolicy());
