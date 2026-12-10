@@ -8,13 +8,15 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 public final class Validation implements AutoCloseable {
     private final ValidatorFactory factory = jakarta.validation.Validation.byDefaultProvider()
             .configure()
-            .messageInterpolator(new ParameterMessageInterpolator())
+            .messageInterpolator(new LocalizedMessages())
             .buildValidatorFactory();
 
     public <T> Map<String, String> errors(T input) {
@@ -47,11 +49,30 @@ public final class Validation implements AutoCloseable {
                 .sorted(Comparator.comparing(ConstraintViolation<T>::getMessage));
     }
 
+    private static final class LocalizedMessages extends ParameterMessageInterpolator {
+        @Override
+        public String interpolate(String template, Context context) {
+            return interpolate(template, context, Localization.locale());
+        }
+
+        @Override
+        public String interpolate(String template, Context context, Locale locale) {
+            if (template.startsWith("{") && template.indexOf('}', 1) == template.length() - 1) {
+                String translated = Localization.validationMessage(template.substring(1, template.length() - 1));
+                if (translated != null) {
+                    template = translated;
+                }
+            }
+            return super.interpolate(template, context, locale);
+        }
+    }
+
     static final class Failed extends RuntimeException {
         private final Map<String, List<String>> errors;
 
         private Failed(Map<String, List<String>> errors) {
-            super("The given data was invalid.");
+            super(Objects.requireNonNullElse(Localization.validationMessage("validation.invalid"),
+                    "The given data was invalid."));
             this.errors = errors;
         }
 

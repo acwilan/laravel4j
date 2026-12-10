@@ -734,6 +734,68 @@ An invalid input returns HTTP `422` with `Content-Type: application/json`. The
 }
 ```
 
+## Localize requests and validation
+
+Create a shared `Localization` with an application catalog base name, the
+application class loader, a fallback locale, and the supported locales. Add its
+middleware to the routes that need localization.
+
+```java
+var localization = new Localization("lang.messages", TaskInput.class.getClassLoader(),
+        Locale.ENGLISH, List.of(Locale.forLanguageTag("es"), Locale.ENGLISH));
+
+router.group("/api", localization.middleware(), routes -> {
+    routes.get("/tasks/count", request -> Response.text(200,
+            localization.translate("tasks.count", Map.of("count", 2))));
+    routes.post("/tasks", request -> {
+        TaskInput input = validation.validate(request.json(TaskInput.class));
+        tasks.create(input);
+        return Response.empty(201);
+    });
+});
+```
+
+The middleware selects a supported locale from `Accept-Language` using Java's
+weighted language lookup. An absent, invalid, or unmatched header uses the
+fallback locale. Use `localization.middleware(request -> preferredLocale)` to
+look up an application preference, for example from the user's session. Return
+`null` when the user has no preference. A supported preference takes precedence
+over the header. `Localization.locale()` exposes the selection for the duration
+of the request handler and downstream middleware.
+
+For the catalog above, put UTF-8 properties files in
+`src/main/resources/lang/`. Java bundle suffixes identify locales, for example
+`messages_es.properties` or `messages_es_MX.properties`. For each key, lookup
+tries the selected locale and its parent locales, then the configured fallback
+and its parents, then the unsuffixed `messages.properties`. A missing
+translation returns its key. Outside localized middleware, `translate` uses
+the configured fallback.
+
+Use named arguments and ICU MessageFormat patterns for translations. The
+following example belongs in `messages_es.properties`.
+
+```properties
+tasks.count={count, plural, =0 {No hay tareas} one {# tarea} other {# tareas}}
+task.title.required=Escribe un título.
+task.title.size=El título debe tener al menos {min} caracteres.
+validation.invalid=Revisa los datos ingresados.
+```
+
+ICU selects plural categories using the locale of the catalog entry it found.
+Use `other` for the required default branch, and add categories such as `few`
+and `many` where the language uses them.
+
+The same request locale applies to `validation.validate(input)` and
+`validation.errors(input)`. Hibernate Validator provides translations for its
+built-in constraints. To supply an application message, use a catalog key as
+the annotation's message, for example
+`@NotBlank(message = "{task.title.required}")` or
+`@Size(min = 3, message = "{task.title.size}")`. Validation entries support
+Bean Validation placeholders such as `{min}`. The optional
+`validation.invalid` entry supplies the JSON 422 summary. Validation outside
+localized middleware continues to use the JVM locale and standard Bean
+Validation messages.
+
 ## Render and submit an Inertia page
 
 Register browser routes in a group using `inertia.middleware()`. Return
