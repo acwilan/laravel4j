@@ -869,6 +869,65 @@ Inertia JSON visits are served directly by the Java adapter.
 
 <a id="queue-background-jobs-in-postgresql"></a>
 
+## Add full-text search
+
+Use `SearchIndex` from `laravel4j-database` to maintain a search projection and
+retrieve ranked record IDs. Build each `SearchIndex.Document` from the database
+record's stable ID and the text you want users to find. IDs support ASCII
+letters, digits, hyphens, and underscores. `upsert` replaces the indexed text
+for that ID, and `delete` can be called repeatedly for the same ID.
+
+Choose an adapter when wiring your application.
+
+- **PostgreSQL.** Copy the
+  [search schema](../database/src/main/resources/io/github/acwilan/laravel4j/database/search/postgres.sql)
+  into a new Flyway migration. Construct `new PostgresSearchIndex(database.sql(), "articles")`.
+  It uses PostgreSQL English full-text search and a GIN index. For immediate
+  consistency, construct it with the transaction's `DSLContext` and write the
+  source record and projection in the same transaction.
+- **Meilisearch.** Provision an index with `id` as its primary key and configure
+  `text` as its searchable attribute. Construct
+  `new MeilisearchIndex(httpClient, baseUri, "articles", apiKey, Duration.ofSeconds(5))`.
+  Set the base URI and API key through your application environment. The key
+  needs access to search, write and delete documents, and read tasks for the
+  index. Use HTTPS for a remote service. The adapter waits for mutation tasks
+  to finish and surfaces failed, canceled, or timed-out tasks to the caller.
+  Meilisearch caps how many hits can be paged through using the index's
+  `pagination.maxTotalHits` setting.
+
+Call `index.search(query, page, size)` with a one-based page number and a size
+between 1 and 100. A blank query browses the index. Use `Page.hasNext()` to
+offer the next page. For each hit, load the current record from the source
+database, authorize access, and preserve the order of the remaining IDs.
+Deleted or inaccessible records can make the displayed page shorter. Index
+only the fields the chosen search service is allowed to store.
+
+For background updates, register an indexing job using your application's
+record lookup.
+
+```java
+var handlers = Map.of("article.index", IndexingJob.handler(index, articles::searchDocument));
+```
+
+Here, `articles.searchDocument(id)` returns an `Optional<SearchIndex.Document>`.
+The worker reloads the record on every attempt and removes the document when
+the record is absent. Dispatch the record ID as the job payload. With
+PostgreSQL, dispatch through `new PostgresQueue(transaction)` in the same
+transaction as the source insert, update, or delete so the job becomes visible
+only after commit. For other queue backends, publish after commit from a
+durable outbox if losing a search update is unacceptable. Dispatch IDs for
+existing records when first populating an index.
+
+Serialize indexing jobs for the same document, for example by using one
+worker for an indexing queue, so a later attempt cannot be overwritten by an
+older read. Set the queue lease above the indexing timeout plus the time
+needed to load the record. Use the queue's failure inspection and retry
+commands when a job exhausts its attempts.
+
+See Laravel's [Search](https://laravel.com/php/docs/13.x/search) and
+[Scout](https://laravel.com/php/docs/13.x/scout) guides for the corresponding
+database and external search engine workflows.
+
 ## Queue background jobs
 
 The starter defaults to PostgreSQL. Run the packaged `migrate` command to
