@@ -8,18 +8,19 @@ import io.github.acwilan.laravel4j.core.ServiceProvider;
 import io.github.acwilan.laravel4j.core.Validation;
 import io.github.acwilan.laravel4j.inertia.Inertia;
 import io.github.acwilan.laravel4j.inertia.ViteAssets;
+import io.github.acwilan.laravel4j.messaging.MailTransport;
 
 import java.io.IOException;
 
 final class WebProvider implements ServiceProvider {
     private final DatabaseProvider database;
     private final String origin;
-    private final Mailer mailer;
+    private final MailTransport mailer;
     private Validation validation;
     private AccountRoutes accounts;
     private ViteAssets assets;
 
-    WebProvider(DatabaseProvider database, String origin, Mailer mailer) {
+    WebProvider(DatabaseProvider database, String origin, MailTransport mailer) {
         this.database = database;
         this.origin = origin;
         this.mailer = mailer;

@@ -6,6 +6,8 @@ import io.github.acwilan.laravel4j.core.Response;
 import io.github.acwilan.laravel4j.core.Router;
 import io.github.acwilan.laravel4j.core.SessionAuth;
 import io.github.acwilan.laravel4j.inertia.Inertia;
+import io.github.acwilan.laravel4j.messaging.MailMessage;
+import io.github.acwilan.laravel4j.messaging.MailTransport;
 import jakarta.mail.MessagingException;
 
 import java.sql.SQLException;
@@ -28,9 +30,9 @@ final class AccountRoutes implements AutoCloseable {
 
     private final AccountLinks links;
     private final String origin;
-    private final Mailer mailer;
+    private final MailTransport mailer;
 
-    AccountRoutes(SessionAuth auth, AccountLinks links, Inertia inertia, String origin, Mailer mailer) {
+    AccountRoutes(SessionAuth auth, AccountLinks links, Inertia inertia, String origin, MailTransport mailer) {
         this.auth = auth;
         this.links = links;
         this.inertia = inertia;
@@ -156,8 +158,8 @@ final class AccountRoutes implements AutoCloseable {
             try {
                 var token = link.issue();
                 if (token.isPresent()) {
-                    mailer.send(email, subject, subject + " by opening this link:\n\n"
-                            + origin + path + "#" + token.get() + "\n");
+                    mailer.send(new MailMessage(email, subject, subject + " by opening this link:\n\n"
+                            + origin + path + "#" + token.get() + "\n"));
                 }
             } catch (SQLException | MessagingException | RuntimeException failure) {
                 LOG.log(System.Logger.Level.WARNING, "Account email could not be delivered");

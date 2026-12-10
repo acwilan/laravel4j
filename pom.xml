@@ -38,6 +38,7 @@
         <module>redis</module>
         <module>mongodb</module>
         <module>storage</module>
+        <module>messaging</module>
         <module>cli</module>
     </modules>
 

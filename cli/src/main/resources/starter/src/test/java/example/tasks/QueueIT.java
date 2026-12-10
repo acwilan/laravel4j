@@ -4,6 +4,11 @@ import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
 import io.github.acwilan.laravel4j.database.queue.QueueWorker;
+import io.github.acwilan.laravel4j.messaging.MailFake;
+import io.github.acwilan.laravel4j.messaging.MailMessage;
+import io.github.acwilan.laravel4j.messaging.Notification;
+import io.github.acwilan.laravel4j.messaging.Notifications;
+import io.github.acwilan.laravel4j.messaging.QueuedNotifications;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +62,44 @@ class QueueIT {
         if (fixture != null) {
             fixture.close();
         }
+    }
+
+    @Test
+    void deliversQueuedMailThroughTheSelectedChannel() throws Exception {
+        // Given
+        var mail = new MailFake();
+        var notifications = new Notifications(Map.of("mail", Notifications.mail(mail),
+                "other", notification -> { throw new AssertionError("Unexpected channel"); }));
+        var worker = new QueueWorker(queue,
+                Map.of(QueuedNotifications.JOB_TYPE, QueuedNotifications.handler(notifications)), LEASE);
+        var delivery = new Notification("mail", "user@example.test", "Résumé", "First line\nSecond line");
+        new QueuedNotifications(queue).dispatch(delivery, 2, BACKOFF);
+        assertThat(mail.messages()).isEmpty();
+
+        // When
+        boolean worked = worker.workOne();
+
+        // Then
+        assertThat(worked).isTrue();
+        assertThat(mail.messages()).containsExactly(new MailMessage(delivery.recipient(), delivery.subject(), delivery.body()));
+        assertThat(queue.status().inFlight()).isZero();
+        assertThat(queue.status().failed()).isZero();
+    }
+
+    @Test
+    void packagedWorkerReportsNotificationFailure() throws Exception {
+        // Given
+        var notification = new Notification("missing", "user@example.test", "Subject", "Body");
+        var jobId = new QueuedNotifications(queue).dispatch(notification, 1, BACKOFF);
+
+        // When
+        runApp("notification-failure", "queue:work", "--once");
+
+        // Then
+        var failed = queue.failedJob(jobId).orElseThrow();
+        assertThat(failed.type()).isEqualTo(QueuedNotifications.JOB_TYPE);
+        assertThat(failed.attempts()).isEqualTo(1);
+        assertThat(failed.error()).isEqualTo(IllegalArgumentException.class.getName());
     }
 
     @Test

@@ -5,6 +5,7 @@ import io.github.acwilan.laravel4j.core.Application;
 import io.github.acwilan.laravel4j.core.Environment;
 import io.github.acwilan.laravel4j.database.Database;
 import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import io.github.acwilan.laravel4j.messaging.MailFake;
 import org.flywaydb.core.Flyway;
 import org.jooq.Query;
 import org.jooq.SQLDialect;
@@ -33,7 +34,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -372,7 +372,7 @@ final class TasksIT {
             assertThat(oldLogin.headers().firstValue("Location")).contains("/sign-in");
             var newLogin = guest.mutate("POST", "/sign-in", Map.of("email", email, "password", input.get("password")), true);
             assertThat(newLogin.headers().firstValue("Location")).contains("/tasks");
-            assertThat(mail.messages).isEmpty();
+            assertThat(mail.fake.messages()).isEmpty();
         }
     }
 
@@ -732,22 +732,14 @@ final class TasksIT {
     private Application startWithMail(MailSink mail) throws Exception {
         var database = new DatabaseProvider(this.database.settings(), 2);
         return Application.start("127.0.0.1", 0,
-                List.of(database, new WebProvider(database, "https://tasks.example.test", mail)));
+                List.of(database, new WebProvider(database, "https://tasks.example.test", mail.fake)));
     }
 
-    private static final class MailSink implements Mailer {
-        private final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
-
-        @Override
-        public void send(String recipient, String subject, String body) {
-            messages.add(body);
-        }
+    private static final class MailSink {
+        private final MailFake fake = new MailFake();
 
         String link(String path) throws InterruptedException {
-            var body = messages.poll(5, TimeUnit.SECONDS);
-            if (body == null) {
-                return fail("Expected account email");
-            }
+            var body = fake.poll(Duration.ofSeconds(5)).orElseGet(() -> fail("Expected account email")).body();
             var prefix = "https://tasks.example.test" + path + "#";
             return body.lines().filter(line -> line.startsWith(prefix)).findFirst()
                     .map(line -> URI.create(line).getFragment())

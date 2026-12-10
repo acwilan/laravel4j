@@ -272,6 +272,43 @@ registration that fails partway through. The application closes providers in
 reverse order when startup fails or when the application shuts down. For a
 standalone router, use `Application.start(host, port, router)`.
 
+### Send mail and notifications
+
+Add the `io.github.acwilan.laravel4j:laravel4j-messaging` dependency at the
+framework version. Inject a `MailTransport` for direct delivery of a plain-text
+`MailMessage`. The Tasks starter uses `SmtpTransport` with the existing
+`SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, `SMTP_STARTTLS`, `SMTP_USERNAME`, and
+`SMTP_PASSWORD` settings. Applications can start without configuring a relay.
+The starter defaults to a local relay at `127.0.0.1:1025` for development.
+
+A `Notification` describes one delivery to a recipient on a named channel.
+Create a `Notifications` instance with a map from channel names to
+`NotificationSender` implementations. The built-in mail adapter forwards to
+your transport.
+
+```java
+var notifications = new Notifications(Map.of("mail", Notifications.mail(transport)));
+var notice = new Notification("mail", "owner@example.test", "Report ready", "Open your reports page.");
+notifications.send(notice); // Immediate delivery
+```
+
+For background delivery, submit the same notice with
+`new QueuedNotifications(queue).dispatch(notice, 3, Duration.ofSeconds(30))`.
+Register `QueuedNotifications.handler(notifications)` under
+`QueuedNotifications.JOB_TYPE` in the worker's handler map. The starter
+registers the `mail` channel in `queue:work`. Channel and transport exceptions
+follow the queue's retry policy and appear in `queue:failed` after the final
+attempt. The queue provides at-least-once delivery, so a retry can send a
+duplicate if the worker stops after delivery. The queued payload and failed-job
+record contain the recipient and message text. Keep credentials and account
+recovery links out of queued notification payloads. The starter delivers
+account recovery and verification mail through its existing background executor.
+
+Tests can inject `MailFake` and assert on `messages()` to check the mail content,
+or inject `NotificationFake` as the sender and assert on `deliveries()` to check
+the notification before channel delivery. Both fakes capture deliveries in
+memory and require no external service.
+
 ### Load a package extension
 
 A library can expose a public class implementing

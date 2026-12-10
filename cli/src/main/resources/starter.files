@@ -33,7 +33,6 @@ src/test/java/example/tasks/TasksIT.java
 src/test/java/example/tasks/QueueBackendIT.java
 src/test/java/example/tasks/QueueIT.java
 frontend/pages/Recovery.tsx
-src/main/java/example/tasks/Mailer.java
 src/main/resources/db/migration/V3__add_account_recovery.sql
 src/main/resources/db/migration/V4__record_task_creations.sql
 src/main/resources/db/migration/V5__create_job_queue.sql

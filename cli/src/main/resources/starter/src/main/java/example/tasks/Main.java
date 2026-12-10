@@ -14,6 +14,9 @@ import io.github.acwilan.laravel4j.database.queue.QueueWorker;
 import io.github.acwilan.laravel4j.database.queue.SqsQueue;
 import io.github.acwilan.laravel4j.redis.RedisCacheStore;
 import io.github.acwilan.laravel4j.redis.RedisQueue;
+import io.github.acwilan.laravel4j.messaging.MailTransport;
+import io.github.acwilan.laravel4j.messaging.Notifications;
+import io.github.acwilan.laravel4j.messaging.QueuedNotifications;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.jooq.SQLDialect;
@@ -379,11 +382,14 @@ public final class Main implements Callable<Integer> {
         return CommandLine.ExitCode.SOFTWARE;
     }
 
-    private static void workQueue(QueueBackend queue, Database database, boolean once, int leaseSeconds, int pollMillis)
+    private void workQueue(QueueBackend queue, Database database, boolean once, int leaseSeconds, int pollMillis)
             throws InterruptedException {
         var tasks = new Tasks(database);
+        MailTransport mail = message -> Settings.Mail.from(environment).transport().send(message);
+        var notifications = new Notifications(Map.of("mail", Notifications.mail(mail)));
         var worker = new QueueWorker(queue,
-                Map.of("task.complete", job -> tasks.completeFromQueue(UUID.fromString(job.payload()))),
+                Map.of("task.complete", job -> tasks.completeFromQueue(UUID.fromString(job.payload())),
+                        QueuedNotifications.JOB_TYPE, QueuedNotifications.handler(notifications)),
                 Duration.ofSeconds(leaseSeconds));
         runWorker(worker, once, Duration.ofMillis(pollMillis));
     }
@@ -503,7 +509,7 @@ public final class Main implements Callable<Integer> {
     private void serve(Settings settings) throws Exception {
         var database = new DatabaseProvider(settings.database(), settings.poolSize());
         var providers = List.of(database,
-                new WebProvider(database, settings.mail().origin(), Mailer.smtp(settings.mail())),
+                new WebProvider(database, settings.mail().origin(), settings.mail().transport()),
                 new GreetingProvider());
         try (Application app = Application.start(settings.host(), settings.port(), providers)) {
             Thread shutdown = Thread.ofPlatform().unstarted(() -> stop(app));
