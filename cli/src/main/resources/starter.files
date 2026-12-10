@@ -47,3 +47,7 @@ src/test/java/example/tasks/CommandsTest.java
 src/main/java/example/tasks/SourceGenerator.java
 src/main/java/example/tasks/extension/GreetingProvider.java
 src/test/java/example/tasks/SourceGeneratorTest.java
+frontend/about.css
+src/main/resources/views/about.ftlh
+src/main/resources/views/layout.ftlh
+src/main/resources/views/footer.ftlh

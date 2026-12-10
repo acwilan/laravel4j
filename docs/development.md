@@ -145,7 +145,8 @@ PostgreSQL and cover help, argument errors, and prompting. Run them with
 `./mvnw test -Dtest=CommandsTest,SourceGeneratorTest` from the generated
 project. The generator tests cover scaffold placement, invalid names, and
 preservation of an edited file on repeat generation. The feature suite
-also checks the sample extension route through the packaged app. `QueueIT`
+also checks the sample extension route, server-rendered About page, and its
+Vite stylesheet through the packaged app. `QueueIT`
 runs against PostgreSQL and checks worker process restart, lease recovery,
 concurrent claims, backoff, failed-job commands, graceful process shutdown,
 and dispatch through `schedule:run`. Core's `SchedulerTest` covers cron and

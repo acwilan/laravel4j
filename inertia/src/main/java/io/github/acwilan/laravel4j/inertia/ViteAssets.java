@@ -21,15 +21,9 @@ public final class ViteAssets {
 
     private final ClassLoader resources;
     private final String resourceRoot;
+    private final JsonNode entries;
     private final String version;
     private final String htmlTags;
-
-    private ViteAssets(ClassLoader resources, String resourceRoot, String version, String htmlTags) {
-        this.resources = resources;
-        this.resourceRoot = resourceRoot;
-        this.version = version;
-        this.htmlTags = htmlTags;
-    }
 
     public static ViteAssets load(ClassLoader resources, String resourceRoot, String entry) throws IOException {
         byte[] manifest;
@@ -49,7 +43,15 @@ public final class ViteAssets {
         tags.append("<script type=\"module\" src=\"/")
                 .append(assetPath(entries.path(entry).path("file").asText()))
                 .append("\"></script>");
-        return new ViteAssets(resources, resourceRoot, digest(manifest), tags.toString());
+        return new ViteAssets(resources, resourceRoot, entries, digest(manifest), tags.toString());
+    }
+
+    public String url(String source) throws IOException {
+        JsonNode entry = entries.path(source);
+        if (!entry.isObject()) {
+            throw new IOException("Missing Vite manifest entry: " + source);
+        }
+        return "/" + assetPath(entry.path("file").asText());
     }
 
     public void mount(Router router) {
@@ -74,6 +76,15 @@ public final class ViteAssets {
 
     String htmlTags() {
         return htmlTags;
+    }
+
+    private ViteAssets(ClassLoader resources, String resourceRoot, JsonNode entries, String version,
+                       String htmlTags) {
+        this.resources = resources;
+        this.resourceRoot = resourceRoot;
+        this.entries = entries;
+        this.version = version;
+        this.htmlTags = htmlTags;
     }
 
     private static void collectCss(JsonNode entries, String entry, Set<String> seen, Set<String> css)
