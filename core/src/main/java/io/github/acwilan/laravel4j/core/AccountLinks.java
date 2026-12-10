@@ -1,18 +1,12 @@
 package io.github.acwilan.laravel4j.core;
 
 import javax.sql.DataSource;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.sql.SQLException;
-import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 
 /** Issues and redeems purpose-bound links for PostgreSQL session accounts. */
 public final class AccountLinks {
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private final DataSource database;
 
     public AccountLinks(DataSource database) {
@@ -40,7 +34,7 @@ public final class AccountLinks {
     }
 
     public boolean resetPassword(String token, char[] password) throws SQLException {
-        byte[] digest = parse(token);
+        byte[] digest = OpaqueSecrets.digestToken(token);
         if (digest == null || password.length == 0) {
             return false;
         }
@@ -61,7 +55,7 @@ public final class AccountLinks {
     }
 
     public boolean verifyEmail(String token) throws SQLException {
-        byte[] digest = parse(token);
+        byte[] digest = OpaqueSecrets.digestToken(token);
         if (digest == null) {
             return false;
         }
@@ -81,8 +75,7 @@ public final class AccountLinks {
     }
 
     private Optional<String> issue(String email, String purpose, int minutes) throws SQLException {
-        byte[] secret = new byte[32];
-        RANDOM.nextBytes(secret);
+        String token = OpaqueSecrets.generate();
         try (var connection = database.getConnection();
              var insert = connection.prepareStatement("""
                      INSERT INTO laravel4j_account_links (digest, user_id, purpose, session_version, expires_at)
@@ -91,35 +84,14 @@ public final class AccountLinks {
                      ON CONFLICT (user_id, purpose) DO UPDATE SET digest = EXCLUDED.digest,
                          session_version = EXCLUDED.session_version, expires_at = EXCLUDED.expires_at
                      """)) {
-            insert.setBytes(1, digest(secret));
+            insert.setBytes(1, OpaqueSecrets.digestToken(token));
             insert.setString(2, purpose);
             insert.setInt(3, minutes);
             insert.setString(4, SessionAuth.normalize(email));
             insert.setString(5, purpose);
             return insert.executeUpdate() == 1
-                    ? Optional.of(Base64.getUrlEncoder().withoutPadding().encodeToString(secret))
+                    ? Optional.of(token)
                     : Optional.empty();
-        }
-    }
-
-    private static byte[] parse(String token) {
-        if (token == null || token.length() != 43) {
-            return null;
-        }
-        try {
-            byte[] secret = Base64.getUrlDecoder().decode(token);
-            return token.equals(Base64.getUrlEncoder().withoutPadding().encodeToString(secret))
-                    ? digest(secret) : null;
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
-    }
-
-    private static byte[] digest(byte[] secret) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(secret);
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException(unavailable);
         }
     }
 }

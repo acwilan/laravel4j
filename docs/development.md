@@ -42,11 +42,14 @@ exit status, timeouts, and cleanup. Those tests use the same JDK as Maven.
 JSON, retry decisions, and HTTP errors. It also covers the injected test
 substitute.
 
-To run the two-instance session tests, point `SESSION_TEST_DB_URL` at a
+To run the session and API authentication tests, point `SESSION_TEST_DB_URL` at a
 dedicated PostgreSQL 18 test database, set `DB_USER` and `DB_PASSWORD`, and
-run `./mvnw -pl inertia -am test`. The suite creates Jetty's session table and
-exercises expiration, renewal, logout, CSRF, and validation flash over HTTP.
-CI runs it against the starter's Compose database.
+run `./mvnw -pl inertia -am test`. The suite creates Jetty's session table and the
+account tables and exercises expiration, renewal, logout, CSRF, and validation
+flash over HTTP. The API authentication tests use scoped bearer tokens and a
+fake OAuth provider to exercise state and account linking across instances
+without provider credentials. CI runs both suites against the starter's
+Compose database.
 
 Use AssertJ for Java assertions and Playwright's `expect` for browser assertions.
 Mark setup, the action under test, and assertions with `Given`, `When`, and

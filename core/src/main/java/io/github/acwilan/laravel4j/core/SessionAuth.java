@@ -104,7 +104,7 @@ public final class SessionAuth {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
-    private static void authenticate(Request request, User user, long version) {
+    static void authenticate(Request request, User user, long version) {
         request.renewSessionId();
         request.session().put(USER_ID, user.id());
         request.session().put(SESSION_VERSION, version);
