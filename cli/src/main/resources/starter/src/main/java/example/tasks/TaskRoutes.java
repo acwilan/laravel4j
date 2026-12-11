@@ -90,6 +90,9 @@ final class TaskRoutes {
     private Response create(Request request) throws SQLException {
         User user = auth.currentUser(request).orElseThrow(() -> new HttpException(401, "Sign in required"));
         TaskInput input = request.json(TaskInput.class);
+        if (isValidationOnly(request)) {
+            return validateOnly(input);
+        }
         Map<String, String> errors = validation.errors(input);
         if (!errors.isEmpty()) {
             return inertia.invalid(request, "/tasks/new", errors);
@@ -102,6 +105,9 @@ final class TaskRoutes {
         var user = auth.currentUser(request);
         UUID id = authorizedTask(user, TaskPolicy.Ability.UPDATE, taskId(request)).id();
         TaskInput input = request.json(TaskInput.class);
+        if (isValidationOnly(request)) {
+            return validateOnly(input);
+        }
         Map<String, String> errors = validation.errors(input);
         if (!errors.isEmpty()) {
             return inertia.invalid(request, "/tasks/" + id + "/edit", errors);
@@ -110,6 +116,15 @@ final class TaskRoutes {
             throw missing();
         }
         return inertia.redirect(request, "/tasks");
+    }
+
+    private static boolean isValidationOnly(Request request) {
+        return request.header("X-Validate-Only").filter("true"::equals).isPresent();
+    }
+
+    private Response validateOnly(TaskInput input) {
+        validation.validate(input);
+        return Response.empty(204);
     }
 
     private Response delete(Request request) throws SQLException {
