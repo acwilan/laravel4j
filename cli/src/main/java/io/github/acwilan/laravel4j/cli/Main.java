@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public final class Main {
-    private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name> [--starter <react|vue|server-rendered|api>]";
+    private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name> [--starter <react|vue|server-rendered|api|ai>]";
     private static final Pattern APP_NAME = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
 
     private Main() {
@@ -36,7 +36,7 @@ public final class Main {
         }
 
         String starter = args.length == 4 ? args[3] : "react";
-        if (!List.of("react", "vue", "server-rendered", "api").contains(starter)) {
+        if (!List.of("react", "vue", "server-rendered", "api", "ai").contains(starter)) {
             System.err.println("Unknown starter: " + starter);
             System.err.println(USAGE);
             System.exit(2);
@@ -76,7 +76,7 @@ public final class Main {
                 String[] fields = line.split(" ", 3);
                 if (!fields[0].equals("common") && !fields[0].equals(starter)
                         && !(fields[0].equals("tasks") && List.of("react", "vue").contains(starter))
-                        && !(fields[0].equals("minimal") && List.of("server-rendered", "api").contains(starter))) {
+                        && !(fields[0].equals("minimal") && List.of("server-rendered", "api", "ai").contains(starter))) {
                     continue;
                 }
                 String entry = fields[1];
@@ -85,7 +85,8 @@ public final class Main {
                 Path output = destination.resolve(relative);
                 createParents(output.getParent(), created);
                 byte[] content = resource("/starter/" + source);
-                if (entry.equals("pom.xml") || entry.equals("README.md") || entry.equals("playwright.config.ts")
+                if (entry.equals("AGENTS.md") || entry.equals("docs/ai-development.md")
+                        || entry.equals("pom.xml") || entry.equals("README.md") || entry.equals("playwright.config.ts")
                         || entry.equals("src/main/java/example/tasks/WebProvider.java")) {
                     content = new String(content, StandardCharsets.UTF_8)
                             .replace("{{APP_NAME}}", name)
@@ -93,6 +94,13 @@ public final class Main {
                             .replace("{{BROWSER_ENTRY}}", starter.equals("vue") ? "frontend/main.ts" : "frontend/main.tsx")
                             .replace("{{FRONTEND}}", starter.equals("vue") ? "Vue" : "React")
                             .replace("{{FRAMEWORK_MODULE}}", starter.equals("server-rendered") ? "inertia" : "core")
+                            .replace("{{AI_DEPENDENCY}}", starter.equals("ai") ? """
+                                            <dependency>
+                                                <groupId>io.github.acwilan.laravel4j</groupId>
+                                                <artifactId>laravel4j-ai</artifactId>
+                                                <version>${laravel4j.version}</version>
+                                            </dependency>
+                                    """ : "")
                             .getBytes(StandardCharsets.UTF_8);
                 }
                 Files.createFile(output);

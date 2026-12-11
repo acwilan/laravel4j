@@ -373,6 +373,20 @@ registration that fails partway through. The application closes providers in
 reverse order when startup fails or when the application shuts down. For a
 standalone router, use `Application.start(host, port, router)`.
 
+### Generate the AI starter
+
+Run `java -jar laravel4j-cli.jar new demo-ai --starter ai` with the packaged CLI.
+From `demo-ai`, run `./mvnw verify` and then `java -jar target/demo-ai.jar`.
+Request `curl http://127.0.0.1:8080/api/demo` to run one agent turn. The
+response includes the sample prompt and the scripted reply. The example
+uses a fresh conversation and fake provider for each request and requires
+no provider credentials.
+
+Generated apps include `AGENTS.md` and a copy of the
+[AI development guide](ai-development.md) from the CLI build that generated
+the app. When upgrading, regenerate a reference app with the new CLI to get
+the matching guidance and carry over relevant changes.
+
 ### Add an AI provider
 
 Add the optional AI module to your application's Maven dependencies.

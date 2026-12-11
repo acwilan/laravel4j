@@ -1,4 +1,6 @@
 common gitignore
+common AGENTS.md
+common docs/ai-development.md
 common mvnw
 common mvnw.cmd
 common .mvn/wrapper/maven-wrapper.properties
@@ -71,3 +73,5 @@ server-rendered src/main/java/example/app/Routes.java server-rendered/Routes.jav
 server-rendered src/main/resources/views/home.ftlh server-rendered/home.ftlh
 api README.md api/README.md
 api src/main/java/example/app/Routes.java api/Routes.java
+ai README.md ai/README.md
+ai src/main/java/example/app/Routes.java ai/Routes.java

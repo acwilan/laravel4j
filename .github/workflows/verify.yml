@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        starter: [vue, server-rendered, api]
+        starter: [vue, server-rendered, api, ai]
     env:
       STARTER: ${{ matrix.starter }}
     steps:
