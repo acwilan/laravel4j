@@ -39,6 +39,7 @@
         <module>mongodb</module>
         <module>storage</module>
         <module>messaging</module>
+        <module>ai</module>
         <module>cli</module>
     </modules>
 
