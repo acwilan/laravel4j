@@ -13,11 +13,13 @@ public final class PostgresCacheStore implements CacheStore {
     private final DSLContext sql;
     private final String namespace;
 
+    /** Creates a PostgreSQL cache in the given namespace. */
     public PostgresCacheStore(DSLContext sql, String namespace) {
         this.sql = Objects.requireNonNull(sql);
         this.namespace = Objects.requireNonNull(namespace);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<String> get(String key) {
         return sql.fetchOptional("""
@@ -26,16 +28,19 @@ public final class PostgresCacheStore implements CacheStore {
                 """, namespace, Objects.requireNonNull(key)).map(row -> row.get("value", String.class));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void put(String key, String value, Duration ttl) {
         write(key, value, CacheStore.ttlMillis(ttl));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void forever(String key, String value) {
         write(key, value, null);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean add(String key, String value, Duration ttl) {
         long millis = CacheStore.ttlMillis(ttl);
@@ -48,6 +53,7 @@ public final class PostgresCacheStore implements CacheStore {
                 """, namespace, Objects.requireNonNull(key), Objects.requireNonNull(value), millis, millis) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean forget(String key) {
         return sql.execute("""
@@ -56,6 +62,7 @@ public final class PostgresCacheStore implements CacheStore {
                 """, namespace, Objects.requireNonNull(key)) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<UUID> tryLock(String name, Duration lease) {
         UUID owner = UUID.randomUUID();
@@ -70,6 +77,7 @@ public final class PostgresCacheStore implements CacheStore {
         return acquired == 1 ? Optional.of(owner) : Optional.empty();
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean releaseLock(String name, UUID owner) {
         return sql.execute("""
@@ -78,6 +86,7 @@ public final class PostgresCacheStore implements CacheStore {
                 """, namespace, Objects.requireNonNull(name), Objects.requireNonNull(owner)) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public long increment(String key, Duration ttl, int ceiling) {
         long millis = CacheStore.ttlMillis(ttl);

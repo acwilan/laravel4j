@@ -16,10 +16,12 @@ public final class RateLimiter {
     private final CacheStore store;
     private final Clock clock;
 
+    /** Creates a rate limiter with the given request limit and time window. */
     public RateLimiter(CacheStore store) {
         this(store, Clock.systemUTC());
     }
 
+    /** Creates a rate limiter with a caller-supplied clock. */
     public RateLimiter(CacheStore store, Clock clock) {
         this.store = Objects.requireNonNull(store);
         this.clock = Objects.requireNonNull(clock);

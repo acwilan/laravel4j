@@ -61,7 +61,9 @@ public final class Processes {
         }
     }
 
+    /** The exit status and captured output of a process. */
     public record Result(int exitCode, String stdout, String stderr) {
+        /** Reports whether the process exited with code zero. */
         public boolean successful() {
             return exitCode == 0;
         }

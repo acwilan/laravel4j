@@ -19,6 +19,7 @@ public final class PasswordHasher {
 
     private PasswordHasher() {}
 
+    /** Hashes a password for storage. */
     public static String hash(char[] password) {
         byte[] salt = new byte[SALT_BYTES];
         RANDOM.nextBytes(salt);
@@ -26,6 +27,7 @@ public final class PasswordHasher {
         return PREFIX + Base64.getEncoder().encodeToString(salt) + "$" + Base64.getEncoder().encodeToString(hash);
     }
 
+    /** Checks a password against a stored hash. */
     public static boolean verify(char[] password, String storedHash) {
         if (storedHash == null || !storedHash.startsWith(PREFIX)) {
             return false;

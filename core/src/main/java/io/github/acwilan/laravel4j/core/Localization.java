@@ -30,6 +30,7 @@ public final class Localization {
     private final List<Locale> supported;
     private final ConcurrentMap<Locale, Optional<ResourceBundle>> bundles = new ConcurrentHashMap<>();
 
+    /** Creates a translator with a default locale and message catalog. */
     public Localization(String baseName, ClassLoader loader, Locale fallback, List<Locale> supported) {
         this.baseName = Objects.requireNonNull(baseName);
         this.loader = Objects.requireNonNull(loader);
@@ -56,6 +57,7 @@ public final class Localization {
         };
     }
 
+    /** Selects a locale for the incoming request. */
     public static Locale locale() {
         return CURRENT.isBound() ? CURRENT.get().locale() : Locale.getDefault();
     }
@@ -110,9 +112,11 @@ public final class Localization {
         }
     }
 
+    /** The locales considered while selecting a translation. */
     private record Selection(Localization catalog, Locale locale) {
     }
 
+    /** A resolved translation and its locale. */
     private record Translation(String pattern, Locale locale) {
     }
 }

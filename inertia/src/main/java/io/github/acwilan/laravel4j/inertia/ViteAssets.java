@@ -16,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/** Resolves Vite asset URLs and serves packaged build output. */
 public final class ViteAssets {
     private static final Pattern FILE_NAME = Pattern.compile("[a-zA-Z0-9_-][a-zA-Z0-9._-]*");
 
@@ -25,6 +26,7 @@ public final class ViteAssets {
     private final String version;
     private final String htmlTags;
 
+    /** Loads asset configuration for an entry point. */
     public static ViteAssets load(ClassLoader resources, String resourceRoot, String entry) throws IOException {
         byte[] manifest;
         try (InputStream stream = resources.getResourceAsStream(resourceRoot + "/.vite/manifest.json")) {
@@ -46,6 +48,7 @@ public final class ViteAssets {
         return new ViteAssets(resources, resourceRoot, entries, digest(manifest), tags.toString());
     }
 
+    /** Resolves the URL of a source asset. */
     public String url(String source) throws IOException {
         JsonNode entry = entries.path(source);
         if (!entry.isObject()) {
@@ -54,6 +57,7 @@ public final class ViteAssets {
         return "/" + assetPath(entry.path("file").asText());
     }
 
+    /** Registers routes for packaged assets on the supplied {@link Router}. */
     public void mount(Router router) {
         router.get("/assets/{file}", request -> {
             String file = request.pathParam("file");

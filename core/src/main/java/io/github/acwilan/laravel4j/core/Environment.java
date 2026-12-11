@@ -8,10 +8,12 @@ import java.util.function.Function;
 public final class Environment {
     private final Map<String, String> values;
 
+    /** Creates an environment from the supplied values. */
     public Environment(Map<String, String> values) {
         this.values = Map.copyOf(values);
     }
 
+    /** Reads the current process environment. */
     public static Environment system() {
         return new Environment(System.getenv());
     }

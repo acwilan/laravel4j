@@ -24,6 +24,7 @@ public final class Agent {
     private final List<Tool> definitions;
     private final int maxSteps;
 
+    /** Configures an agent with a model identifier, registered tools and a per-turn step limit. */
     public Agent(ModelProvider provider, String model, List<RegisteredTool<?>> tools, int maxSteps) {
         this.provider = Objects.requireNonNull(provider, "provider");
         this.model = Objects.requireNonNull(model, "model");
@@ -42,6 +43,7 @@ public final class Agent {
         this.maxSteps = maxSteps;
     }
 
+    /** Runs a turn and updates the supplied conversation history. */
     public Turn run(Conversation conversation, UserMessage prompt) throws InterruptedException {
         Objects.requireNonNull(prompt, "prompt");
         synchronized (conversation) {
@@ -54,22 +56,33 @@ public final class Agent {
         }
     }
 
+    /** A tool definition paired with its application handler. */
     public record RegisteredTool<R>(Tool definition, ToolHandler<R> handler) {
+        /** Validates the tool definition and handler. */
         public RegisteredTool {
             Objects.requireNonNull(definition, "definition");
             Objects.requireNonNull(handler, "handler");
         }
     }
 
+    /** Executes a tool with decoded arguments. */
     @FunctionalInterface
     public interface ToolHandler<R> {
+        /** Returns the result of executing the tool. */
         R execute(JsonNode arguments) throws Exception;
     }
 
+    /** The outcome of an agent turn. */
     public enum Status {
-        COMPLETED, STEP_LIMIT, PROVIDER_FAILED
+        /** The model completed the turn. */
+        COMPLETED,
+        /** The turn reached the configured step limit. */
+        STEP_LIMIT,
+        /** The model provider failed during the turn. */
+        PROVIDER_FAILED
     }
 
+    /** An agent turn outcome and any returned text. */
     public record Turn(Status status, String text) {}
 
     private Turn runTurn(Conversation conversation, UserMessage prompt) throws InterruptedException {

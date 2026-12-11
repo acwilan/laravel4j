@@ -7,13 +7,16 @@ import java.util.Optional;
 
 /** Maps resource classes to policies. Register policies at startup before serving requests. */
 public final class Authorization<U, A> {
+    /** Decides whether a user may exercise an ability on a subject. */
     @FunctionalInterface
     public interface Policy<U, A, R> {
+        /** Returns whether the user is allowed to exercise the ability. */
         boolean allows(U user, A ability, R resource);
     }
 
     private final Map<Class<?>, Policy<U, A, Object>> policies = new HashMap<>();
 
+    /** Registers the policy for a subject type. */
     public <R> void register(Class<R> type, Policy<U, A, R> policy) {
         Objects.requireNonNull(type);
         Objects.requireNonNull(policy);

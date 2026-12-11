@@ -19,6 +19,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+/** Registers sign-in, registration and account-link routes for the Tasks app. */
 final class AccountRoutes implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(AccountRoutes.class.getName());
     private static final String RESET_SENT = "If an account exists for that email, a reset link is on its way.";
@@ -167,14 +168,19 @@ final class AccountRoutes implements AutoCloseable {
         });
     }
 
+    /** Issues an account link for a submitted address. */
     @FunctionalInterface
     private interface Link {
         Optional<String> issue() throws SQLException;
     }
 
+    /** The email submitted for a password reset link. */
     private record ResetRequest(String email) {}
+    /** The reset token and replacement password submitted by the user. */
     private record Reset(String token, char[] password) {}
+    /** The token submitted to verify an email address. */
     private record Verification(String token) {}
 
+    /** The submitted sign-in or registration credentials. */
     private record Credentials(String email, char[] password) {}
 }

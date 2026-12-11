@@ -10,14 +10,17 @@ public final class Conversation {
     private final List<Message> messages;
     private boolean running;
 
+    /** Creates an empty conversation. */
     public Conversation() {
         this(List.of());
     }
 
+    /** Creates a conversation seeded with the supplied history. */
     public Conversation(List<Message> history) {
         messages = new ArrayList<>(List.copyOf(history));
     }
 
+    /** Returns an immutable snapshot of the conversation history. */
     public synchronized List<Message> history() {
         return List.copyOf(messages);
     }

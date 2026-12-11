@@ -13,25 +13,32 @@ public final class ApiTokens {
     private static final Pattern SCOPE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}");
     private final DataSource database;
 
+    /** Configures bearer tokens backed by the supplied data source. */
     public ApiTokens(DataSource database) {
         this.database = Objects.requireNonNull(database);
     }
 
+    /** A newly issued bearer token and its metadata. */
     public record Issued(UUID id, String secret) {
+        /** Returns token metadata without exposing the bearer secret. */
         @Override
         public String toString() {
             return "Issued[id=" + id + "]";
         }
     }
 
+    /** The identity and scopes associated with an authenticated bearer token. */
     public record Principal(SessionAuth.User user, Set<String> scopes) {
+        /** Creates a principal with an immutable set of scopes. */
         public Principal {
             scopes = Set.copyOf(scopes);
         }
     }
 
+    /** Handles a request authenticated by a scoped bearer token. */
     @FunctionalInterface
     public interface ScopedHandler {
+        /** Handles the request as the authenticated principal. */
         Response handle(Request request, Principal principal) throws Exception;
     }
 
@@ -58,6 +65,7 @@ public final class ApiTokens {
         return new Issued(id, secret);
     }
 
+    /** Revokes an issued token. */
     public boolean revoke(SessionAuth.User user, UUID id) throws SQLException {
         try (var connection = database.getConnection();
              var delete = connection.prepareStatement("DELETE FROM laravel4j_api_tokens WHERE id = ? AND user_id = ?")) {
@@ -67,6 +75,7 @@ public final class ApiTokens {
         }
     }
 
+    /** Authenticates a bearer token with the required scopes. */
     public Optional<Principal> authenticate(Request request) throws SQLException {
         String header = request.header("Authorization").orElse("");
         byte[] digest = header.regionMatches(true, 0, "Bearer ", 0, 7)

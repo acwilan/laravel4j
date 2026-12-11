@@ -23,6 +23,7 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
     private final JedisPooled client;
     private final List<String> keys;
 
+    /** Creates a Redis queue in the given namespace. */
     public RedisQueue(URI uri, String namespace) {
         if (!namespace.matches("[A-Za-z0-9:_-]+")) {
             throw new IllegalArgumentException("Invalid Redis queue namespace.");
@@ -32,10 +33,12 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         client = new JedisPooled(uri);
     }
 
+    /** Loads the Redis connection from the application environment. */
     public static RedisQueue from(Environment environment, String namespace) {
         return new RedisQueue(environment.required("REDIS_URL", RedisStore::parseUri), namespace);
     }
 
+    /** {@inheritDoc} */
     @Override
     public UUID dispatch(String type, String payload, int maxAttempts, Duration backoff) {
         long millis = QueueBackend.validateDispatch(type, payload, maxAttempts, backoff);
@@ -45,6 +48,7 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         return id;
     }
 
+    /** {@inheritDoc} */
     @Override
     public QueueStatus status() {
         var counts = (List<?>) eval("status");
@@ -52,23 +56,27 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
                 (long) counts.get(3), false);
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<FailedJob> failedJobs(int limit) {
         var rows = (List<?>) eval("list", Integer.toString(QueueBackend.validateLimit(limit)));
         return rows.stream().map(row -> failure((List<?>) row)).toList();
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<FailedJob> failedJob(UUID id) {
         var row = (List<?>) eval("failed", id.toString());
         return row.isEmpty() ? Optional.empty() : Optional.of(failure(row));
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean retry(UUID id) {
         return (long) eval("retry", id.toString()) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Poll poll(long leaseMillis) {
         validateDuration(leaseMillis, 1);
@@ -82,6 +90,7 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         return new Poll(Optional.of(new RedisReservation(job, token)), false);
     }
 
+    /** Closes the Redis queue connection. */
     @Override
     public void close() {
         client.close();
@@ -110,6 +119,7 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         }
     }
 
+    /** A Redis job reservation bound to its current lease. */
     private final class RedisReservation implements Reservation {
         private final Job job;
         private final String token;

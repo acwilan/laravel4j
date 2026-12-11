@@ -9,6 +9,7 @@ import org.jooq.SQLDialect;
 
 import java.sql.SQLException;
 
+/** Registers the Tasks database and its connection settings. */
 final class DatabaseProvider implements ServiceProvider {
     private final DatabaseSettings settings;
     private final int poolSize;

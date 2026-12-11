@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.type.LogicalType;
 
 import java.io.IOException;
 
+/** Reads and writes JSON with the framework mapper. */
 public final class Json {
     private static final JsonMapper MAPPER = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -27,6 +28,7 @@ public final class Json {
     private Json() {
     }
 
+    /** Serializes a value as JSON. */
     public static String write(Object value) {
         try {
             return MAPPER.writeValueAsString(value);
@@ -35,6 +37,7 @@ public final class Json {
         }
     }
 
+    /** Deserializes JSON into the requested type. */
     public static <T> T read(byte[] json, Class<T> type) throws IOException {
         return MAPPER.readValue(json, type);
     }

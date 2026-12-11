@@ -10,8 +10,10 @@ import java.util.UUID;
  * Durations are truncated to whole milliseconds and must be at least one millisecond.
  */
 public interface CacheStore {
+    /** Returns the cached value if it exists and has not expired. */
     Optional<String> get(String key);
 
+    /** Stores a value for the given duration. */
     void put(String key, String value, Duration ttl);
 
     /** Stores a value without an expiration time. */
@@ -40,6 +42,7 @@ public interface CacheStore {
         throw new UnsupportedOperationException("This cache store does not support atomic counters.");
     }
 
+    /** Validates the TTL and converts it to milliseconds. */
     static long ttlMillis(Duration ttl) {
         long millis = ttl.toMillis();
         if (millis < 1) {

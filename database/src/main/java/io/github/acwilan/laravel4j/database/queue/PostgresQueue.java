@@ -15,17 +15,22 @@ import java.util.UUID;
 public final class PostgresQueue implements QueueBackend {
     private final DSLContext sql;
 
+    /** Creates a queue backed by the supplied PostgreSQL context. */
     public PostgresQueue(DSLContext sql) {
         this.sql = Objects.requireNonNull(sql);
     }
 
+    /** A leased job and its current execution attempt. */
     public record Job(UUID id, String type, String payload, int attempt) {}
 
+    /** Handles a job within a PostgreSQL transaction. */
     @FunctionalInterface
     public interface TransactionalHandler {
+        /** Processes the job using the supplied transaction. */
         void handle(Job job, DSLContext transaction) throws Exception;
     }
 
+    /** {@inheritDoc} */
     @Override
     public UUID dispatch(String type, String payload, int maxAttempts, Duration backoff) {
         long backoffMillis = QueueBackend.validateDispatch(type, payload, maxAttempts, backoff);
@@ -37,6 +42,7 @@ public final class PostgresQueue implements QueueBackend {
         return id;
     }
 
+    /** {@inheritDoc} */
     @Override
     public QueueStatus status() {
         return sql.fetchSingle("""
@@ -49,6 +55,7 @@ public final class PostgresQueue implements QueueBackend {
                 row.get("delayed", Long.class), row.get("failed", Long.class), false));
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<FailedJob> failedJobs(int limit) {
         return sql.fetch("""
@@ -56,11 +63,13 @@ public final class PostgresQueue implements QueueBackend {
                 """, QueueBackend.validateLimit(limit)).map(PostgresQueue::failedJob);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<FailedJob> failedJob(UUID id) {
         return sql.fetchOptional("SELECT * FROM laravel4j_failed_jobs WHERE id = ?", id).map(PostgresQueue::failedJob);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean retry(UUID id) {
         return sql.execute("""
@@ -72,6 +81,7 @@ public final class PostgresQueue implements QueueBackend {
                 """, id) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Poll poll(long leaseMillis) {
         if (leaseMillis < 1) {
@@ -166,6 +176,7 @@ public final class PostgresQueue implements QueueBackend {
                 """) == 1;
     }
 
+    /** A PostgreSQL job reservation bound to its current lease. */
     private final class PostgresReservation implements Reservation {
         private final Job job;
         private final UUID token;

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 
+/** Runs registered handlers for jobs leased from a queue. */
 public final class QueueWorker {
     private final QueueBackend queue;
     private final Object idle = new Object();
@@ -11,10 +12,12 @@ public final class QueueWorker {
     private final Map<String, Handler> handlers;
     private final long leaseMillis;
 
+    /** Creates a worker for a PostgreSQL queue. */
     public QueueWorker(PostgresQueue queue, Map<String, Handler> handlers, Duration lease) {
         this((QueueBackend) queue, handlers, lease);
     }
 
+    /** Creates a worker for any supported queue backend. */
     public QueueWorker(QueueBackend queue, Map<String, Handler> handlers, Duration lease) {
         this.queue = Objects.requireNonNull(queue);
         this.handlers = Map.copyOf(handlers);
@@ -24,10 +27,13 @@ public final class QueueWorker {
         }
     }
 
+    /** Processes a job or its reservation. */
     @FunctionalInterface
     public interface Handler {
+        /** Processes a job payload. */
         void handle(PostgresQueue.Job job) throws Exception;
 
+        /** Processes the job associated with a reservation. */
         default void handleReservation(QueueBackend.Reservation reservation) throws Exception {
             handle(reservation.job());
         }
@@ -67,6 +73,7 @@ public final class QueueWorker {
         return true;
     }
 
+    /** Polls and processes jobs until interrupted. */
     public void run(Duration idlePoll) throws InterruptedException {
         if (idlePoll.isNegative() || idlePoll.isZero()) {
             throw new IllegalArgumentException("Idle poll interval must be positive.");

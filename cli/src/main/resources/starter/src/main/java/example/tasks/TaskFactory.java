@@ -11,6 +11,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 
+/** Builds an owned task fixture with configurable values. */
 record TaskFactory(UUID id, long ownerId, String title, boolean isCompleted, OffsetDateTime createdAt) {
     static TaskFactory forOwner(long ownerId, String title) {
         return new TaskFactory(UUID.randomUUID(), ownerId, title, false, null);

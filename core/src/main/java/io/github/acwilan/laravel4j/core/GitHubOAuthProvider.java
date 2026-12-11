@@ -20,6 +20,7 @@ import java.security.NoSuchAlgorithmException;
 public final class GitHubOAuthProvider implements OAuthSignIn.Provider {
     private final OAuth20Service service;
 
+    /** Configures GitHub OAuth with the supplied client settings. */
     public GitHubOAuthProvider(String clientId, String clientSecret, String callbackUrl) {
         service = new ServiceBuilder(clientId)
                 .apiSecret(clientSecret)
@@ -36,6 +37,7 @@ public final class GitHubOAuthProvider implements OAuthSignIn.Provider {
                 });
     }
 
+    /** {@inheritDoc} */
     @Override
     public String authorizationUrl(String state, String verifier) throws NoSuchAlgorithmException {
         var pkce = new PKCE();
@@ -45,6 +47,7 @@ public final class GitHubOAuthProvider implements OAuthSignIn.Provider {
         return service.createAuthorizationUrlBuilder().state(state).pkce(pkce).build();
     }
 
+    /** {@inheritDoc} */
     @Override
     public String subject(String code, String verifier) throws Exception {
         var token = service.getAccessToken(AccessTokenRequestParams.create(code).pkceCodeVerifier(verifier));

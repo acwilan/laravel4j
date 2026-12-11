@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Persists and retrieves tasks for the Tasks application. */
 final class Tasks {
     static final int PAGE_SIZE = 20;
 
@@ -27,8 +28,11 @@ final class Tasks {
 
     private static final Field<Long> OWNER_ID = DSL.field(DSL.name("owner_id"), Long.class);
 
+    /** A task paired with its owning account. */
     record OwnedTask(Task task, Long ownerId) {}
+    /** The task fields needed for a list response. */
     record ListedTask(UUID id, String title, boolean completed, String createdAt) {}
+    /** A page of tasks and its navigation state. */
     record Page(List<ListedTask> tasks, int number, boolean hasNext) {}
 
     private final Database database;

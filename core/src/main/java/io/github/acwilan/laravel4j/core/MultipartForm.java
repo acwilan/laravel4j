@@ -15,6 +15,7 @@ import java.util.concurrent.CompletionException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+/** Parses uploaded files and fields from a multipart request. */
 record MultipartForm(Map<String, List<String>> fields, Map<String, List<UploadedFile>> files) {
     static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FILE_BYTES = 2 * 1024 * 1024;

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Registers the HTTP routes for viewing and changing tasks. */
 final class TaskRoutes {
     private final Tasks tasks;
     private final Inertia inertia;

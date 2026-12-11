@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+/** Registers scheduled actions and coordinates recurring execution. */
 public final class Scheduler {
     private static final Duration CLAIM_WINDOW = Duration.ofMinutes(5);
 
@@ -25,10 +26,12 @@ public final class Scheduler {
     private final CronParser parser = new CronParser(CronDefinitionBuilder.instanceDefinitionFor(CronType.UNIX));
     private final Map<String, Entry> entries = new LinkedHashMap<>();
 
+    /** Creates a scheduler with a time zone, cache store and failure callback. */
     public Scheduler(Clock clock) {
         this.clock = Objects.requireNonNull(clock);
     }
 
+    /** Registers an action using a cron expression. */
     public void cron(String name, String expression, ZoneId zone, Action action) {
         register(name, expression, zone, null, action);
     }
@@ -39,6 +42,7 @@ public final class Scheduler {
         register(name, expression, zone, lease, action);
     }
 
+    /** Reports whether the scheduler needs a cache shared by its workers. */
     public boolean requiresSharedCache() {
         return entries.values().stream().anyMatch(entry -> entry.lease() != null);
     }
@@ -66,11 +70,14 @@ public final class Scheduler {
         return List.copyOf(failures);
     }
 
+    /** An action invoked when a schedule is due. */
     @FunctionalInterface
     public interface Action {
+        /** Executes the scheduled work. */
         void run() throws Exception;
     }
 
+    /** A scheduled action and its reported exception. */
     public record Failure(String name, Exception cause) {}
 
     private void register(String name, String expression, ZoneId zone, Duration lease, Action action) {
@@ -110,5 +117,6 @@ public final class Scheduler {
         }
     }
 
+    /** A registered schedule and its action. */
     private record Entry(String name, ExecutionTime cron, ZoneId zone, Duration lease, Action action) {}
 }

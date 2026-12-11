@@ -10,22 +10,27 @@ public record ExecutionContext(Map<String, String> values) {
     private static final ScopedValue<ExecutionContext> CURRENT = ScopedValue.newInstance();
     private static final ExecutionContext EMPTY = new ExecutionContext(Map.of());
 
+    /** Creates a context from the supplied values. */
     public ExecutionContext {
         values = Map.copyOf(values);
     }
 
+    /** Returns an empty context. */
     public static ExecutionContext empty() {
         return EMPTY;
     }
 
+    /** Returns the context bound to the current execution. */
     public static ExecutionContext current() {
         return CURRENT.orElse(EMPTY);
     }
 
+    /** Looks up a context value by key. */
     public Optional<String> get(String key) {
         return Optional.ofNullable(values.get(Objects.requireNonNull(key, "key")));
     }
 
+    /** Returns a context with the supplied key set to a new value. */
     public ExecutionContext with(String key, String value) {
         var copy = new HashMap<>(values);
         copy.put(key, value);

@@ -9,18 +9,22 @@ import java.util.Optional;
 public final class AccountLinks {
     private final DataSource database;
 
+    /** Configures account links with the supplied dependencies. */
     public AccountLinks(DataSource database) {
         this.database = Objects.requireNonNull(database);
     }
 
+    /** Issues a password-reset link for an account. */
     public Optional<String> issuePasswordReset(String email) throws SQLException {
         return issue(email, "reset", 30);
     }
 
+    /** Issues an email-verification link for an account. */
     public Optional<String> issueEmailVerification(SessionAuth.User user) throws SQLException {
         return issue(user.email(), "verify", 60);
     }
 
+    /** Checks whether the account has verified its email address. */
     public boolean emailVerified(SessionAuth.User user) throws SQLException {
         try (var connection = database.getConnection();
              var select = connection.prepareStatement("""
@@ -33,6 +37,7 @@ public final class AccountLinks {
         }
     }
 
+    /** Consumes a reset token and stores the new password. */
     public boolean resetPassword(String token, char[] password) throws SQLException {
         byte[] digest = OpaqueSecrets.digestToken(token);
         if (digest == null || password.length == 0) {
@@ -54,6 +59,7 @@ public final class AccountLinks {
         }
     }
 
+    /** Consumes a token to verify an email address. */
     public boolean verifyEmail(String token) throws SQLException {
         byte[] digest = OpaqueSecrets.digestToken(token);
         if (digest == null) {

@@ -10,12 +10,14 @@ import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
+/** Delivers plain-text email over SMTP. */
 public final class SmtpTransport implements MailTransport {
     private final Session session;
     private final String from;
     private final String username;
     private final String password;
 
+    /** Configures the SMTP server, sender address, TLS setting and optional authentication. */
     public SmtpTransport(String host, int port, String from, boolean startTls, String username, String password) {
         if (!username.isEmpty() && !startTls) {
             throw new IllegalArgumentException("SMTP authentication requires STARTTLS");
@@ -35,6 +37,7 @@ public final class SmtpTransport implements MailTransport {
         session = Session.getInstance(properties);
     }
 
+    /** {@inheritDoc} */
     @Override
     public void send(MailMessage mail) throws MessagingException {
         var address = new InternetAddress(mail.recipient(), true);

@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+/** Validated fields submitted when creating or updating a task. */
 record TaskInput(
         @NotBlank(message = "Enter a title.")
         @Size(max = 200, message = "Use 200 characters or fewer.") String title,

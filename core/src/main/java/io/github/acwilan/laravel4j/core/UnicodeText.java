@@ -3,6 +3,7 @@ package io.github.acwilan.laravel4j.core;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
+/** Validates text for Unicode-safe serialization. */
 public final class UnicodeText {
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
 

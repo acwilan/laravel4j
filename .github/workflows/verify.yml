@@ -17,6 +17,22 @@ permissions:
   contents: read
 
 jobs:
+  api-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Check Javadoc coverage
+        run: java .github/scripts/CheckJavadoc.java
+      - name: Build aggregate Javadoc
+        run: ./mvnw -B -ntp -Papi-reference clean javadoc:aggregate
+      - name: Check generated Javadoc links
+        run: python3 .github/scripts/check-javadoc-links.py target/apidocs
+
   framework-and-starter:
     runs-on: ubuntu-latest
     steps:

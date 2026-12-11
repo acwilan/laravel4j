@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
+/** Registers and dispatches HTTP routes. */
 public final class Router {
     private static final Pattern PARAMETER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern METHOD = Pattern.compile("[A-Z]+");
@@ -33,42 +34,52 @@ public final class Router {
         this.broadcasting = Objects.requireNonNull(broadcasting);
     }
 
+    /** Registers a handler for an HTTP method and path pattern. */
     public void on(String method, String path, Handler handler) {
         register(method, path, null, handler);
     }
 
+    /** Registers a named handler for an HTTP method and path pattern. */
     public void on(String method, String path, String name, Handler handler) {
         register(method, path, Objects.requireNonNull(name), handler);
     }
 
+    /** Registers a GET route. */
     public void get(String path, Handler handler) {
         on("GET", path, handler);
     }
 
+    /** Registers a named GET route. */
     public void get(String path, String name, Handler handler) {
         on("GET", path, name, handler);
     }
 
+    /** Registers a POST route. */
     public void post(String path, Handler handler) {
         on("POST", path, handler);
     }
 
+    /** Registers a named POST route. */
     public void post(String path, String name, Handler handler) {
         on("POST", path, name, handler);
     }
 
+    /** Registers a PATCH route. */
     public void patch(String path, Handler handler) {
         on("PATCH", path, handler);
     }
 
+    /** Registers a named PATCH route. */
     public void patch(String path, String name, Handler handler) {
         on("PATCH", path, name, handler);
     }
 
+    /** Registers a DELETE route. */
     public void delete(String path, Handler handler) {
         on("DELETE", path, handler);
     }
 
+    /** Registers a named DELETE route. */
     public void delete(String path, String name, Handler handler) {
         on("DELETE", path, name, handler);
     }
@@ -78,6 +89,7 @@ public final class Router {
         registerResource(path, name, parameter, controller, List.of());
     }
 
+    /** Builds a URL for a named route. */
     public String url(String name) {
         return url(name, Map.of());
     }
@@ -115,6 +127,7 @@ public final class Router {
         return url.isEmpty() ? "/" : url.toString();
     }
 
+    /** Registers routes with shared group settings. */
     public void group(String prefix, Middleware middleware, Consumer<Group> configure) {
         shape(prefix);
         configure.accept(new Group(prefix.equals("/") ? "" : prefix,
@@ -202,6 +215,7 @@ public final class Router {
         return handler;
     }
 
+    /** A route registration within a prefix and middleware scope. */
     private record Registration(String method, List<String> shape, String name, Route route) {
     }
 
@@ -248,11 +262,13 @@ public final class Router {
         };
     }
 
+    /** The selected handler and route parameters. */
     @FunctionalInterface
     interface Dispatch {
         Response handle(HttpServletRequest request) throws Exception;
     }
 
+    /** A registered method, path pattern and handler. */
     private record Route(List<String> segments, Handler handler) {
         Response handle(HttpServletRequest request, List<String> path) throws Exception {
             Map<String, String> params = new HashMap<>();
@@ -266,6 +282,7 @@ public final class Router {
         }
     }
 
+    /** Compiled routes associated with a path pattern. */
     private record PathRoutes(List<String> shape, Map<String, Route> methods) {
         int compareSpecificity(PathRoutes other) {
             for (int index = 0; index < Math.min(shape.size(), other.shape.size()); index++) {
@@ -306,6 +323,7 @@ public final class Router {
         }
     }
 
+    /** Registers routes within a shared scope. */
     public final class Group {
         private final String prefix;
         private final List<Middleware> middleware;
@@ -315,50 +333,62 @@ public final class Router {
             this.middleware = middleware;
         }
 
+        /** Registers a handler in this group. */
         public void on(String method, String path, Handler handler) {
             register(method, join(path), null, wrap(handler, middleware));
         }
 
+        /** Registers a named handler in this group. */
         public void on(String method, String path, String name, Handler handler) {
             register(method, join(path), Objects.requireNonNull(name), wrap(handler, middleware));
         }
 
+        /** Registers a GET route in this group. */
         public void get(String path, Handler handler) {
             on("GET", path, handler);
         }
 
+        /** Registers a named GET route in this group. */
         public void get(String path, String name, Handler handler) {
             on("GET", path, name, handler);
         }
 
+        /** Registers a POST route in this group. */
         public void post(String path, Handler handler) {
             on("POST", path, handler);
         }
 
+        /** Registers a named POST route in this group. */
         public void post(String path, String name, Handler handler) {
             on("POST", path, name, handler);
         }
 
+        /** Registers a PATCH route in this group. */
         public void patch(String path, Handler handler) {
             on("PATCH", path, handler);
         }
 
+        /** Registers a named PATCH route in this group. */
         public void patch(String path, String name, Handler handler) {
             on("PATCH", path, name, handler);
         }
 
+        /** Registers a DELETE route in this group. */
         public void delete(String path, Handler handler) {
             on("DELETE", path, handler);
         }
 
+        /** Registers a named DELETE route in this group. */
         public void delete(String path, String name, Handler handler) {
             on("DELETE", path, name, handler);
         }
 
+        /** Registers conventional resource routes in this group. */
         public void resource(String path, String name, String parameter, ResourceController controller) {
             registerResource(join(path), name, parameter, controller, middleware);
         }
 
+        /** Registers a nested group. */
         public void group(String path, Middleware layer, Consumer<Group> configure) {
             List<Middleware> layers = new ArrayList<>(middleware);
             layers.add(Objects.requireNonNull(layer));

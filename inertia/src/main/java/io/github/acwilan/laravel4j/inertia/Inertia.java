@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+/** Builds Inertia page and redirect responses from a Laravel4j {@link Request}. */
 public final class Inertia {
     private static final String HEADER = "X-Inertia";
     private static final String VERSION = "X-Inertia-Version";
@@ -38,10 +39,12 @@ public final class Inertia {
     private final String assetTags;
     private final SsrGateway ssr;
 
+    /** Creates an Inertia adapter with client-side rendering. */
     public Inertia(ViteAssets assets, String title) {
         this(assets.version(), title, assets.htmlTags());
     }
 
+    /** Creates an Inertia adapter with an optional server-side rendering endpoint. */
     public Inertia(ViteAssets assets, String title, URI ssrEndpoint) {
         this(assets.version(), title, assets.htmlTags(), new SsrGateway(ssrEndpoint));
     }
@@ -57,14 +60,17 @@ public final class Inertia {
         this.ssr = ssr;
     }
 
+    /** Wraps a page prop in a supplier evaluated only when the prop is included. */
     public static Object lazy(Supplier<?> supplier) {
         return new LazyProp(Objects.requireNonNull(supplier));
     }
 
+    /** Defers a page prop to the default group. */
     public static Object defer(Supplier<?> supplier) {
         return defer("default", supplier);
     }
 
+    /** Defers a page prop to a named group. */
     public static Object defer(String group, Supplier<?> supplier) {
         if (Objects.requireNonNull(group).isBlank()) {
             throw new IllegalArgumentException("Deferred prop group must be nonblank");
@@ -72,6 +78,7 @@ public final class Inertia {
         return new DeferredProp(group, Objects.requireNonNull(supplier));
     }
 
+    /** Creates middleware for the Inertia request protocol. */
     public Middleware middleware() {
         return (request, next) -> {
             if (!SAFE_METHODS.contains(request.method())) {
@@ -85,10 +92,12 @@ public final class Inertia {
         };
     }
 
+    /** Builds a route handler that renders the selected page component. */
     public Handler render(String component, Map<String, ?> props) {
         return request -> render(request, component, props);
     }
 
+    /** Renders a page as HTML or Inertia JSON according to the request. */
     public Response render(Request request, String component, Map<String, ?> props) {
         var session = request.session();
         boolean partial = isInertia(request)
@@ -148,6 +157,7 @@ public final class Inertia {
         return privatePage(Response.html(200, html)).withHeader("X-Content-Type-Options", "nosniff");
     }
 
+    /** Flashes validation errors and redirects to the destination. */
     public Response invalid(Request request, String destination, Map<String, String> errors) {
         requireLocal(destination);
         request.session().put(ERRORS_KEY, new ValidationErrors(
@@ -155,6 +165,7 @@ public final class Inertia {
         return redirect(request, destination);
     }
 
+    /** Returns a redirect appropriate for the Inertia request. */
     public Response redirect(Request request, String destination) {
         URI uri = requireLocal(destination);
         if (uri.getRawFragment() != null && isInertia(request)
@@ -251,12 +262,15 @@ public final class Inertia {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    /** A lazily evaluated page property. */
     private record LazyProp(Supplier<?> supplier) {
     }
 
+    /** A deferred property and its loading group. */
     private record DeferredProp(String group, Supplier<?> supplier) {
     }
 
+    /** A validation error bag stored for a subsequent request. */
     private record ValidationErrors(String destination, String bag, Map<String, String> errors) implements Serializable {
         Map<String, ?> pageErrors() {
             return bag.isEmpty() ? errors : Map.of(bag, errors);
