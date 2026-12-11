@@ -2,6 +2,7 @@ package io.github.acwilan.laravel4j.database.queue;
 
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.exception.DataAccessException;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -19,6 +20,11 @@ public final class PostgresQueue implements QueueBackend {
     }
 
     public record Job(UUID id, String type, String payload, int attempt) {}
+
+    @FunctionalInterface
+    public interface TransactionalHandler {
+        void handle(Job job, DSLContext transaction) throws Exception;
+    }
 
     @Override
     public UUID dispatch(String type, String payload, int maxAttempts, Duration backoff) {
@@ -90,6 +96,52 @@ public final class PostgresQueue implements QueueBackend {
                 new Job(row.get("id", UUID.class), row.get("job_type", String.class),
                         row.get("payload", String.class), row.get("attempts", Integer.class)), token));
         return new Poll(claimed, archived);
+    }
+
+    /** Commits a handler's database changes and consumes its job in the same transaction. */
+    public QueueWorker.Handler transactional(TransactionalHandler handler) {
+        Objects.requireNonNull(handler);
+        return new QueueWorker.Handler() {
+            @Override
+            public void handle(Job job) {
+                throw new IllegalStateException("A PostgreSQL queue reservation is required.");
+            }
+
+            @Override
+            public void handleReservation(Reservation reservation) throws Exception {
+                if (!(reservation instanceof PostgresReservation postgres)) {
+                    throw new IllegalStateException("A PostgreSQL queue reservation is required.");
+                }
+                runTransaction(postgres, handler);
+            }
+        };
+    }
+
+    private void runTransaction(PostgresReservation reservation, TransactionalHandler handler) throws Exception {
+        var job = reservation.job();
+        try {
+            sql.transaction(configuration -> {
+                var transaction = configuration.dsl();
+                var active = transaction.fetchOptional("""
+                        SELECT id FROM laravel4j_jobs
+                        WHERE id = ? AND lease_token = ? AND available_at > clock_timestamp()
+                        FOR UPDATE
+                        """, job.id(), reservation.token);
+                if (active.isEmpty()) {
+                    return;
+                }
+                handler.handle(job, transaction);
+                if (Thread.interrupted()) {
+                    throw new InterruptedException();
+                }
+                transaction.execute("DELETE FROM laravel4j_jobs WHERE id = ?", job.id());
+            });
+        } catch (DataAccessException exception) {
+            if (exception.getCause() instanceof Exception cause && !(cause instanceof RuntimeException)) {
+                throw cause;
+            }
+            throw exception;
+        }
     }
 
     private static FailedJob failedJob(Record row) {

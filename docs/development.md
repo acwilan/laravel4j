@@ -90,6 +90,12 @@ that can run the SQL Server AMD64 image. The test accepts Microsoft's SQL
 Server container license terms when starting that image. GitHub's Verify
 workflow runs all five engines.
 
+Use Docker for a focused PostgreSQL workflow integration test run.
+
+```sh
+DATABASE_CONTAINER_TESTS=true ./mvnw -pl database -am test -Dtest=PostgresWorkflowsTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
 ## Verify Redis and MongoDB integrations
 
 Run the optional modules against disposable Redis and MongoDB containers.

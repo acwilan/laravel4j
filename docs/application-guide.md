@@ -1175,6 +1175,68 @@ connection selection, worker signals, and failed-job retry. Its
 [Horizon](https://laravel.com/php/docs/13.x/horizon) guide describes Redis queue
 monitoring and graceful worker termination.
 
+## Durable workflows
+
+`PostgresWorkflows` in `laravel4j-database` runs a fixed sequence of Java steps
+through `PostgresQueue`. Apply the queue migrations first, then copy
+`io/github/acwilan/laravel4j/database/workflow/postgres.sql` from the database
+module into your next application Flyway migration. Use the same PostgreSQL
+database and schema for the workflow runner and queue. Register the workflow
+handler on every worker that polls this queue.
+
+```java
+import io.github.acwilan.laravel4j.database.queue.PostgresQueue;
+import io.github.acwilan.laravel4j.database.queue.QueueWorker;
+import io.github.acwilan.laravel4j.database.workflow.PostgresWorkflows;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+var workflows = new PostgresWorkflows(sql, Map.of("import:v1", List.of(
+        step -> readSource(step.state()),
+        step -> saveImport(step.transaction(), step.state())
+)));
+var queue = new PostgresQueue(sql);
+var worker = new QueueWorker(queue, Map.of(PostgresWorkflows.JOB_TYPE, workflows.handler()),
+        Duration.ofSeconds(30));
+
+workflows.start(importId, "import:v1", sourceReference, 3, Duration.ofSeconds(5));
+worker.run(Duration.ofMillis(250));
+```
+
+Each step receives the previous step's text result, beginning with the input.
+Keep the type and step order stable for active runs. Register a new version
+under a new type and retain the older definition while its runs may resume.
+Persist and reuse the caller-supplied UUID when retrying a start. Identical
+starts share one run. Reusing the UUID with different start parameters fails.
+A scheduler can start runs with a UUID that is stable for each scheduled
+occurrence.
+
+The queue can redeliver an unfinished step after a worker exits and its lease
+expires. Every step has its own attempt budget and backoff. PostgreSQL
+commits the step checkpoint, the next job, and consumption of the current
+job together. Completed checkpoints survive worker restarts. Writes made
+through `step.transaction()` participate in that same commit.
+
+The runner holds the reservation's row lock while the step executes. Keep
+steps bounded and set timeouts on external calls so a stuck handler releases
+its database transaction. External calls and writes through other
+connections can succeed before a step rolls back. For those effects, use
+`step.idempotencyKey()` with a destination that deduplicates requests. The
+key is stable for the run and zero-based step index across delivery attempts
+and manual retries.
+
+`workflows.inspect(importId)` reports the committed state, completed step
+count, pending job ID, and terminal queue failure if present. The worker
+records terminal failures after the attempt budget is exhausted, including
+an expired final lease. After correcting the cause, use
+`queue.retry(progress.pendingJob())` to resume from the failed step with a
+fresh attempt budget. The existing PostgreSQL `queue:inspect` and
+`queue:retry` commands also accept that job ID.
+
+See Laravel's [job chaining](https://laravel.com/php/docs/13.x/queues#job-chaining)
+and [task scheduling](https://laravel.com/php/docs/13.x/scheduling).
+
 ## Run application commands
 
 ```sh

@@ -27,6 +27,10 @@ public final class QueueWorker {
     @FunctionalInterface
     public interface Handler {
         void handle(PostgresQueue.Job job) throws Exception;
+
+        default void handleReservation(QueueBackend.Reservation reservation) throws Exception {
+            handle(reservation.job());
+        }
     }
 
     /** Processes one available job or archives an expired final attempt. */
@@ -49,7 +53,7 @@ public final class QueueWorker {
             return true;
         }
         try {
-            handler.handle(job);
+            handler.handleReservation(reservation);
         } catch (InterruptedException exception) {
             throw exception;
         } catch (Exception exception) {
