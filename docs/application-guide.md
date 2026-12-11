@@ -1647,6 +1647,119 @@ try (var weather = OutboundHttpClient.builder(URI.create("https://weather.exampl
 }
 ```
 
+## Integrate billing, feature flags, and observability
+
+The [package cross-reference](../ROADMAP.md#first-party-package-workflows) maps
+the Laravel PHP 13.x package index to Laravel4j workflows. Add Java
+dependencies through Maven and wire their clients into your application at
+startup with [constructor injection](#configure-the-application-and-start-providers).
+
+### Redirect to Stripe or Paddle checkout
+
+Register a POST route behind your existing session authentication and CSRF
+middleware. Select the plan on the server and resolve its checkout URL in an
+application billing service. Inject the service into your route handler and
+pass its URL to this helper. Configure the allowed host separately for each
+provider and environment. Use `java.net.URI` and Laravel4j's `Response`.
+
+- For Stripe, return the URL from a server-created Checkout Session for the
+  authenticated account. Pass your internal account reference when creating
+  the session and use the same Stripe SDK idempotency key when retrying that
+  checkout attempt. See [Stripe Checkout](https://docs.stripe.com/api/checkout/sessions/create).
+- For Paddle, create or reuse an automatically collected transaction for
+  that account and return its `checkout.url`. The configured host is the
+  default payment link's host. Its payment page loads Paddle.js, which opens
+  the checkout for the transaction in the query string.
+  See [Paddle transaction checkout](https://developer.paddle.com/build/transactions/pass-transaction-checkout/).
+
+```java
+private static Response redirectToCheckout(URI checkout, String allowedHost) {
+    if (!"https".equalsIgnoreCase(checkout.getScheme())
+            || !allowedHost.equalsIgnoreCase(checkout.getHost())
+            || checkout.getRawUserInfo() != null
+            || (checkout.getPort() != -1 && checkout.getPort() != 443)) {
+        throw new IllegalArgumentException("Unexpected checkout origin");
+    }
+    return Response.redirect(checkout.toASCIIString());
+}
+```
+
+Update entitlements from verified provider webhooks. Verify the signature
+against the raw request body before parsing, correlate the provider customer
+or subscription with the local account, and record the provider event ID in
+the same database transaction as the entitlement update. Use the provider's
+current subscription state when events arrive out of order. Treat the
+checkout return page as a confirmation screen and read entitlement state
+from your application database.
+
+### Evaluate a feature flag for an account
+
+Resolve the account ID on the server from the authenticated session. Inject
+an immutable rollout map loaded from server configuration and evaluate the
+flag before choosing a handler or adding an Inertia prop. Keep the existing
+authorization policy on both paths. Accounts absent from the rollout use the
+existing behavior.
+
+```java
+private static boolean newReportsEnabled(Map<String, Boolean> rollout, String accountId) {
+    return rollout.getOrDefault(accountId, false);
+}
+```
+
+For a managed rollout, use an [OpenFeature Java provider](https://openfeature.dev/docs/reference/technologies/server/java/)
+and pass the account ID as the evaluation context's targeting key. Evaluate
+the flag with a default of `false` and reuse the result throughout the request.
+
+### Send metrics and inspect requests
+
+Run the [OpenTelemetry Java agent](https://opentelemetry.io/docs/zero-code/java/agent/)
+with the packaged application. Export JVM metrics and supported HTTP
+instrumentation over OTLP to your collector. Build dashboard panels for
+request rate, 5xx responses, and latency percentiles, and use sampled
+traces to investigate individual requests. Keep route labels bounded and
+configure access controls and retention on the dashboard and trace store.
+
+```sh
+OTEL_SERVICE_NAME=tasks OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  java -javaagent:/path/to/opentelemetry-javaagent.jar -jar target/demo.jar
+```
+
+For local diagnostics, this Java Flight Recorder example records a business
+route's duration and result. Import `jdk.jfr.Event`, `jdk.jfr.Name`, and
+`java.util.function.Supplier`. Wrap a handler with
+`observe("GET /reports", () -> reports.index(request))` using a fixed route
+label. The example records an uncaught handler failure as 500 and propagates
+it. Use the HTTP instrumentation for final response codes if error middleware
+translates exceptions into other statuses.
+
+```java
+private static Response observe(String route, Supplier<Response> handler) {
+    var event = new RequestOutcome();
+    event.route = route;
+    event.status = 500;
+    event.begin();
+    try {
+        var response = handler.get();
+        event.status = response.status();
+        return response;
+    } finally {
+        event.commit();
+    }
+}
+
+@Name("example.RequestOutcome")
+static final class RequestOutcome extends Event {
+    String route;
+    int status;
+}
+```
+
+Start the app with
+`-XX:StartFlightRecording=name=tasks,settings=profile,filename=tasks.jfr,dumponexit=true`
+and inspect the recording with `jfr print --events example.RequestOutcome tasks.jfr`.
+The event captures the static route label and status. Keep request bodies,
+cookies, and customer identifiers out of event fields.
+
 ## Configure HTTP errors and health probes
 
 Use `ErrorHandling.defaults()` for a generic plain-text 500 and structured
