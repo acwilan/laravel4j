@@ -124,9 +124,13 @@ Offer optional AI and MCP modules and publish versioned Maven artifacts. Verify 
 
 ## First-party package workflows
 
+This cross-reference covers all 24 entries in the Packages section of the
+[Laravel PHP 13.x documentation index](https://laravel.com/php/docs/13.x/packages).
+Herd is included as additional local development tooling.
+
 | Laravel PHP packages and tooling | Laravel4j workflow | Tracking issue |
 | --- | --- | --- |
-| Cashier for Stripe and Paddle, Pennant, Pulse, Telescope | Billing, feature-flag, and operational dashboard integration examples | [Ecosystem workflow integrations](https://github.com/acwilan/laravel4j/issues/40) |
+| Cashier for Stripe and Paddle, Pennant, Pulse, Telescope | [Billing, feature-flag, and observability examples](docs/application-guide.md#integrate-billing-feature-flags-and-observability) | [Ecosystem workflow integrations](https://github.com/acwilan/laravel4j/issues/40) |
 | Dusk | HTTP fixtures and Playwright browser tests | [Application test support](https://github.com/acwilan/laravel4j/issues/10) |
 | Envoy, Homestead, Octane, Sail, Valet, Herd | Packaged Jetty and Docker Compose workflows, process lifecycle, local setup, and deployment examples | [Errors, logging, health, and deployment](https://github.com/acwilan/laravel4j/issues/26) |
 | Fortify | Session authentication and the [account recovery issue](https://github.com/acwilan/laravel4j/issues/8) | [Session authentication](https://github.com/acwilan/laravel4j/issues/6) |
