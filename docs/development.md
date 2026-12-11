@@ -122,6 +122,14 @@ fakes. The generated app's feature suite exercises account links with the mail
 fake and runs queued notification delivery and failure reporting against
 PostgreSQL.
 
+## Verify AI providers
+
+Run `./mvnw -pl ai -am test` to exercise the scripted fake and the OpenAI
+adapter. The adapter tests use a loopback HTTP server for JSON requests,
+streaming, cancellation, and provider failures. The suite needs no provider
+credentials or external service. See the [application guide](application-guide.md#add-an-ai-provider)
+for setup and capability limits.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch

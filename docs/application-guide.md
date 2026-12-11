@@ -373,6 +373,74 @@ registration that fails partway through. The application closes providers in
 reverse order when startup fails or when the application shuts down. For a
 standalone router, use `Application.start(host, port, router)`.
 
+### Add an AI provider
+
+Add the optional AI module to your application's Maven dependencies.
+
+```xml
+<dependency>
+    <groupId>io.github.acwilan.laravel4j</groupId>
+    <artifactId>laravel4j-ai</artifactId>
+    <version>${laravel4j.version}</version>
+</dependency>
+```
+
+Construct an `OpenAiModelProvider` only in applications configured to call OpenAI.
+Supply the API key through your application's secret configuration. Pass explicit
+model IDs for each operation.
+
+```java
+import io.github.acwilan.laravel4j.ai.ModelProvider;
+import io.github.acwilan.laravel4j.ai.ModelProvider.GenerationRequest;
+import io.github.acwilan.laravel4j.ai.OpenAiModelProvider;
+
+ModelProvider provider = new OpenAiModelProvider(System.getenv("OPENAI_API_KEY"));
+var request = new GenerationRequest("gpt-4.1-mini", "Summarize the purpose of a task queue.");
+var answer = provider.generate(request);
+System.out.println(answer.text());
+```
+
+| Capability | OpenAI adapter | Scripted fake |
+| --- | --- | --- |
+| Generation and streaming | Chat Completions, with text chunks from `stream` | Queued completions or ordered text chunks |
+| Structured output | JSON Schema on `generate` with a compatible chat model | Queued text, which can contain JSON |
+| Tools | Function declarations, returned tool calls, and tool results in conversation history | Queued tool calls and recorded requests |
+| Text embeddings | Float vectors returned in input order | Queued vectors |
+| Image input | HTTPS or data URLs on user messages with a vision-capable model | Images captured in the recorded request |
+| Image generation | One base64-encoded PNG with a GPT Image model | Queued media type and base64 payload |
+
+`capabilities()` describes operations exposed by the adapter. Check the selected
+model for supported inputs and features. The current adapters expose text and
+images. Audio, video, and documents are outside their supported media types.
+`stream` accepts text-generation requests, including supported image input.
+Use `generate` for tool declarations and structured output. Pass a JSON Schema
+object through `ModelProvider.Schema`. The OpenAI adapter checks returned JSON
+syntax and requests the provider's strict schema mode.
+
+A `Generation` can contain tool calls. The application chooses whether to run
+each call, validates the supplied arguments, and can send back a `ToolResult`
+with the same call ID. Include the preceding `Generation` and the tool result
+when sending the next request. To test the sequence, inject `FakeModelProvider`,
+enqueue each response, and assert the fake's recorded requests.
+
+Use try-with-resources to close the stream after reading or on an early exit.
+`next()` blocks for the next text chunk and returns an empty `Optional` at
+completion or after the stream closes. Closing the OpenAI stream releases the
+HTTP response body and requests local cancellation. OpenAI may already have
+processed tokens, so early close carries no guarantee about remote execution or
+billing. Closing the fake discards access to its unread chunks. Interrupting
+a call while it is waiting in the JDK HTTP client propagates
+`InterruptedException`; the client attempts to cancel that exchange.
+A truncated OpenAI stream raises `IOException`.
+
+```java
+try (var stream = provider.stream(request)) {
+    for (var chunk = stream.next(); chunk.isPresent(); chunk = stream.next()) {
+        System.out.print(chunk.orElseThrow());
+    }
+}
+```
+
 ### Send mail and notifications
 
 Add the `io.github.acwilan.laravel4j:laravel4j-messaging` dependency at the
