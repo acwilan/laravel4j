@@ -40,6 +40,7 @@
         <module>storage</module>
         <module>messaging</module>
         <module>ai</module>
+        <module>mcp</module>
         <module>cli</module>
     </modules>
 

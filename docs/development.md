@@ -130,6 +130,13 @@ streaming, cancellation, and provider failures. The suite needs no provider
 credentials or external service. See the [application guide](application-guide.md#add-an-ai-provider)
 for setup and capability limits.
 
+## Verify MCP endpoints
+
+Run `./mvnw -pl mcp -am test` for the MCP endpoint suite. It runs against an
+embedded HTTP server and covers explicit mounting, protocol initialization,
+policy-filtered discovery, schema validation, typed invocation, and access
+denials. No external MCP server or credentials are required.
+
 ## Verify a fresh generated app
 
 Run these commands from the framework checkout in a POSIX shell. The scratch
