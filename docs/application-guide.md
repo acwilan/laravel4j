@@ -1872,6 +1872,59 @@ and inspect the recording with `jfr print --events example.RequestOutcome tasks.
 The event captures the static route label and status. Keep request bodies,
 cookies, and customer identifiers out of event fields.
 
+## Expose tools and resources over MCP
+
+Add the optional Maven dependency `io.github.acwilan.laravel4j:laravel4j-mcp`
+at the same version as the framework. During route setup, create an
+`McpEndpoint` and explicitly mount it. The endpoint uses the official Java MCP
+SDK and accepts stateless Streamable HTTP requests with JSON responses.
+
+The authentication callback validates each request's bearer token and returns
+the application's user, or `Optional.empty()` when credentials are missing or
+invalid. Use the application's existing token verifier. Pass an
+`Authorization<U, A>` with an application policy for each registered policy
+resource, just as you would for a web route.
+
+```java
+record EchoInput(String message) {}
+
+var endpoint = new McpEndpoint<>("support", "1.0",
+        tokenAuthenticator::user, authorization);
+
+var echo = McpSchema.Tool.builder().name("echo")
+        .description("Echo a message")
+        .inputSchema(McpJsonDefaults.getMapper(), """
+                {"type":"object","properties":{"message":{"type":"string","minLength":1}},
+                 "required":["message"],"additionalProperties":false}
+                """)
+        .build();
+endpoint.tool(echo, EchoInput.class, Ability.USE_SUPPORT, support, (user, input) ->
+        McpSchema.CallToolResult.builder().addTextContent(input.message()).build());
+
+var uri = "app://support/guide";
+var guide = McpSchema.Resource.builder(uri, "Support guide").mimeType("text/plain").build();
+endpoint.resource(guide, Ability.READ_SUPPORT, support, user ->
+        McpSchema.ReadResourceResult.builder(List.of(
+                McpSchema.TextResourceContents.builder(uri, support.guideFor(user))
+                        .mimeType("text/plain").build()))
+                .build());
+
+endpoint.mount(router, "/mcp/support");
+```
+
+Import `McpEndpoint` from `io.github.acwilan.laravel4j.mcp` and use the SDK's
+`McpSchema` and `McpJsonDefaults` for metadata and responses. Tool calls validate
+against the advertised JSON Schema before binding arguments to the Java input
+type. Policies filter discovery and are evaluated again on every tool call or
+resource read. The handlers receive the authenticated user.
+
+Configure the MCP client with the endpoint URL and an `Authorization: Bearer …`
+header. Use HTTPS for remote clients. The transport accepts requests without
+an `Origin` header from native MCP clients and rejects requests carrying an
+`Origin` header. Register handlers and policies at startup before mounting the
+endpoint. The adapter currently supports tools and fixed-URI resources over
+HTTP.
+
 ## Configure HTTP errors and health probes
 
 Use `ErrorHandling.defaults()` for a generic plain-text 500 and structured
