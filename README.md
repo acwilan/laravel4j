@@ -35,9 +35,12 @@ Choose a starter explicitly by adding `--starter <name>` after the app name.
 | `vue` | Authenticated Tasks with Inertia and Vue | Java 25, Node.js 24, PostgreSQL 18 |
 | `server-rendered` | FreeMarker welcome page at `/` | Java 25 |
 | `api` | JSON endpoint at `/api/status` | Java 25 |
+| `ai` | Example agent at `/api/demo` using a fake model provider | Java 25 |
 
 For example, run `java -jar cli/target/laravel4j-cli.jar new demo-api --starter api`
 to generate the API starter. Its README shows how to build and run the app.
+Every starter includes an `AGENTS.md` that points to the bundled guidance from
+the same CLI build.
 
 ## Write application code
 

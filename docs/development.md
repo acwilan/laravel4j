@@ -65,7 +65,9 @@ checkout. When adding, moving, or removing a starter file, update the
 
 The CLI copies each listed resource. It converts the template's `gitignore`
 to `.gitignore` and substitutes the generated app name and framework version
-in the template POM, README, and Playwright config. If dependencies in the
+in the template POM, README, Playwright config, and generated guidance. Edit
+the [AI development guide](ai-development.md) here to update the copy bundled
+by the CLI. If dependencies in the
 template's `package.json` change, regenerate its `package-lock.json` with
 `npm install --package-lock-only` from the template directory. The generated
 build uses `npm ci`.
@@ -163,13 +165,13 @@ with `new demo-vue --starter vue` to verify the Vue client. Stop the React
 starter's PostgreSQL service before bringing up the Vue starter's service on
 the same port.
 
-The server-rendered and API-only starters build with Java 25. The verification
+The server-rendered, API-only, and AI starters build with Java 25. The verification
 workflow builds each app independently and checks its first route. From the
 scratch directory above, use the same smoke tests locally:
 
 ```sh
 cd "$scratch_dir"
-for starter in server-rendered api; do
+for starter in server-rendered api ai; do
   java -jar "$framework_dir/cli/target/laravel4j-cli.jar" new "$starter" --starter "$starter"
   (
     cd "$starter"
