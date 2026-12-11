@@ -417,11 +417,10 @@ Use `generate` for tool declarations and structured output. Pass a JSON Schema
 object through `ModelProvider.Schema`. The OpenAI adapter checks returned JSON
 syntax and requests the provider's strict schema mode.
 
-A `Generation` can contain tool calls. The application chooses whether to run
-each call, validates the supplied arguments, and can send back a `ToolResult`
-with the same call ID. Include the preceding `Generation` and the tool result
-when sending the next request. To test the sequence, inject `FakeModelProvider`,
-enqueue each response, and assert the fake's recorded requests.
+To orchestrate tool calls and continue a conversation across prompts, use the
+agent API below. Lower-level callers of `generate` can implement their own loop
+by adding each assistant `Generation` and its corresponding `ToolResult`
+messages to the next request in order.
 
 Use try-with-resources to close the stream after reading or on an early exit.
 `next()` blocks for the next text chunk and returns an empty `Optional` at
@@ -440,6 +439,51 @@ try (var stream = provider.stream(request)) {
     }
 }
 ```
+
+### Run a conversational agent
+
+Create a `Conversation` for each application-owned thread and reuse it across
+turns. Its in-memory transcript keeps user messages, assistant generations, and
+tool results in order. Use `history()` to take an immutable snapshot, and pass
+stored messages in the same order to the constructor when restoring a thread.
+The application owns persistence and access to the transcript. Calls to `run`
+on the same conversation execute one turn at a time.
+
+Register the tools that the current application context permits when constructing
+the agent. Each registration pairs a provider-facing JSON Schema with a Java
+handler. The agent checks that model arguments are a JSON object. The handler
+validates individual fields and applies any authorization required by the
+operation.
+
+```java
+import io.github.acwilan.laravel4j.ai.Agent;
+import io.github.acwilan.laravel4j.ai.Conversation;
+import io.github.acwilan.laravel4j.ai.ModelProvider.*;
+import java.util.List;
+import java.util.Map;
+
+var count = new Agent.RegisteredTool<>(
+        new Tool("sample_count", "Return the count in a sample dataset",
+                "{\"type\":\"object\",\"additionalProperties\":false}"),
+        arguments -> Map.of("count", 3));
+
+var agent = new Agent(provider, "gpt-4.1-mini", List.of(count), 3);
+var conversation = new Conversation(List.of(new SystemMessage("Answer about the sample dataset.")));
+var first = agent.run(conversation, new UserMessage("How many items are there?"));
+var followUp = agent.run(conversation, new UserMessage("Summarize the result in one sentence."));
+```
+
+The step limit counts provider requests per turn, including the first prompt.
+When the final step asks for tools, the agent records a `step_limit` result for
+each call and returns `STEP_LIMIT`. Tool results use JSON with a typed `value`
+on success or a fixed `error` code on failure. Unknown tools, malformed JSON
+arguments, and handler failures produce safe results that the next model step
+can use. Provider failures return `PROVIDER_FAILED` with generic text and retain
+any steps already recorded. Interruption propagates to the caller, and tool
+effects that already occurred remain the application's responsibility.
+
+To test a turn, enqueue assistant tool calls and answers in `FakeModelProvider`,
+register synthetic handlers, and assert the recorded requests and transcript.
 
 ### Send mail and notifications
 
