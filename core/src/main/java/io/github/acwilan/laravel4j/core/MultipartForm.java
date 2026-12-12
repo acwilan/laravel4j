@@ -17,7 +17,12 @@ import java.util.concurrent.CompletionException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Parses uploaded files and fields from a multipart request. */
+/**
+ * Materialized multipart fields and uploads. The parser releases Jetty's parts after copying their contents.
+ *
+ * @param fields text field values in occurrence order
+ * @param files file parts in occurrence order
+ */
 record MultipartForm(Map<String, List<String>> fields, Map<String, List<UploadedFile>> files) {
     static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FILE_BYTES = 2 * 1024 * 1024;

@@ -8,7 +8,19 @@ public final class Health {
     private Health() {
     }
 
-    /** Mounts independent liveness and readiness probes with an application-supplied readiness check. */
+    /**
+     * Registers GET probes that return JSON with a {@code status} property and
+     * {@code Cache-Control: no-store}. Liveness always returns 200 with
+     * {@code live}. Readiness evaluates the check on each request and returns
+     * 200 with {@code ready} on success, or 503 with {@code unavailable} if the
+     * check returns false or throws an exception.
+     *
+     * @param router the router to configure
+     * @param livenessPath the liveness endpoint path
+     * @param readinessPath the readiness endpoint path
+     * @param readiness the dependency check to run for readiness requests
+     * @throws IllegalArgumentException if either route is invalid or already registered
+     */
     public static void mount(Router router, String livenessPath, String readinessPath, Readiness readiness) {
         Objects.requireNonNull(readiness);
         router.get(livenessPath, request -> status(200, "live"));
@@ -33,7 +45,12 @@ public final class Health {
     /** Checks whether the application is ready to receive traffic. */
     @FunctionalInterface
     public interface Readiness {
-        /** Returns whether the dependency or service is ready. */
+        /**
+         * Checks whether the application is ready to receive traffic.
+         *
+         * @return true when ready
+         * @throws Exception if the check cannot complete, resulting in an unavailable response
+         */
         boolean isReady() throws Exception;
     }
 }

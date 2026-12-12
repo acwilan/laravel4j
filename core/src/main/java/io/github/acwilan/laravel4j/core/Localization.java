@@ -30,7 +30,14 @@ public final class Localization {
     private final List<Locale> supported;
     private final ConcurrentMap<Locale, Optional<ResourceBundle>> bundles = new ConcurrentHashMap<>();
 
-    /** Creates a translator with a default locale and message catalog. */
+    /**
+     * Configures a UTF-8 properties catalog and the locales used for negotiation.
+     *
+     * @param baseName the resource bundle base name
+     * @param loader the class loader for the catalog files
+     * @param fallback the locale used when no supported locale matches, also included among supported locales
+     * @param supported the supported locales in lookup order
+     */
     public Localization(String baseName, ClassLoader loader, Locale fallback, List<Locale> supported) {
         this.baseName = Objects.requireNonNull(baseName);
         this.loader = Objects.requireNonNull(loader);
@@ -40,12 +47,23 @@ public final class Localization {
         this.supported = List.copyOf(locales);
     }
 
-    /** Selects from the configured locales using the request's Accept-Language header. */
+    /**
+     * Negotiates a supported locale using Accept-Language, falling back when the header is absent, invalid, or unmatched.
+     *
+     * @return middleware that binds the locale for the delegated request handling
+     */
     public Middleware middleware() {
         return middleware(request -> null);
     }
 
-    /** Uses an application preference first, then Accept-Language when the preference is unavailable. */
+    /**
+     * Binds a locale while downstream middleware and the handler run. An exact
+     * supported preference takes precedence over Accept-Language negotiation.
+     * The prior locale binding is restored when delegation returns or throws.
+     *
+     * @param preference the function returning an application preference, or null when none is available
+     * @return middleware that binds the selected locale and catalog for downstream code
+     */
     public Middleware middleware(Function<Request, Locale> preference) {
         Objects.requireNonNull(preference);
         return (request, next) -> {
@@ -57,12 +75,27 @@ public final class Localization {
         };
     }
 
-    /** Selects a locale for the incoming request. */
+    /**
+     * Returns the locale active in the current scope.
+     *
+     * @return the bound request locale, or the JVM default if no request locale is bound
+     */
     public static Locale locale() {
         return CURRENT.isBound() ? CURRENT.get().locale() : Locale.getDefault();
     }
 
-    /** Formats a catalog entry with named ICU arguments and returns the key when it is absent. */
+    /**
+     * Formats a UTF-8 catalog entry with named ICU arguments. Lookup tries
+     * the selected locale and its parents, then the configured fallback and
+     * its parents, then the base catalog. Without a bound locale, lookup starts
+     * with the configured fallback.
+     *
+     * @param key the catalog entry name
+     * @param arguments the values for named placeholders
+     * @return the formatted message, or the key if no entry exists
+     * @throws UncheckedIOException if the catalog cannot be read
+     * @throws IllegalArgumentException if the message pattern or arguments are invalid
+     */
     public String translate(String key, Map<String, ?> arguments) {
         Locale requested = CURRENT.isBound() ? locale() : fallback;
         var translation = find(key, requested);
@@ -112,7 +145,9 @@ public final class Localization {
         }
     }
 
-    /** The locales considered while selecting a translation. */
+    /**
+     * The catalog and locale bound to downstream request handling.
+     */
     private record Selection(Localization catalog, Locale locale) {
     }
 

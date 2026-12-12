@@ -28,7 +28,13 @@ public final class Json {
     private Json() {
     }
 
-    /** Serializes a value as JSON. */
+    /**
+     * Serializes a value using the framework mapper.
+     *
+     * @param value the value to serialize
+     * @return the JSON document
+     * @throws IllegalArgumentException if the value cannot be serialized
+     */
     public static String write(Object value) {
         try {
             return MAPPER.writeValueAsString(value);
@@ -37,7 +43,16 @@ public final class Json {
         }
     }
 
-    /** Deserializes JSON into the requested type. */
+    /**
+     * Deserializes a single JSON value. The mapper rejects duplicate object
+     * keys, trailing tokens, and scalar coercions such as a string to a number.
+     *
+     * @param <T> the decoded type
+     * @param json the encoded JSON document
+     * @param type the target class
+     * @return the decoded value
+     * @throws IOException if decoding or mapping fails
+     */
     public static <T> T read(byte[] json, Class<T> type) throws IOException {
         return MAPPER.readValue(json, type);
     }
