@@ -9,7 +9,10 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
 
-/** Salted password hashes suitable for storage in a single text column. */
+/**
+ * Creates salted PBKDF2-HMAC-SHA256 password hashes suitable for a single text column.
+ * The caller owns and should clear the input character arrays when finished.
+ */
 public final class PasswordHasher {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int ITERATIONS = 600_000;
@@ -19,7 +22,12 @@ public final class PasswordHasher {
 
     private PasswordHasher() {}
 
-    /** Hashes a password for storage. */
+    /**
+     * Derives a password hash with a fresh random salt and 600,000 iterations.
+     * @param password password to hash
+     * @return an encoded string containing the algorithm, iteration count, salt, and derived hash
+     * @throws IllegalStateException if password hashing is unavailable
+     */
     public static String hash(char[] password) {
         byte[] salt = new byte[SALT_BYTES];
         RANDOM.nextBytes(salt);
@@ -27,7 +35,13 @@ public final class PasswordHasher {
         return PREFIX + Base64.getEncoder().encodeToString(salt) + "$" + Base64.getEncoder().encodeToString(hash);
     }
 
-    /** Checks a password against a stored hash. */
+    /**
+     * Checks a password using the stored salt and compares the derived bytes to the stored hash.
+     * @param password candidate password
+     * @param storedHash encoded hash previously produced by {@link #hash(char[])}
+     * @return whether the password matches. A null, malformed, or unsupported hash yields {@code false}
+     * @throws IllegalStateException if password hashing is unavailable
+     */
     public static boolean verify(char[] password, String storedHash) {
         if (storedHash == null || !storedHash.startsWith(PREFIX)) {
             return false;

@@ -5,7 +5,10 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 
-/** Generates and hashes opaque credentials. */
+/**
+ * Generates URL-safe random credentials and computes SHA-256 digests of the decoded bytes.
+ * Only canonical token strings are accepted for digesting. The database can store the digest while the caller delivers the credential.
+ */
 final class OpaqueSecrets {
     private static final SecureRandom RANDOM = new SecureRandom();
 

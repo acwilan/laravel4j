@@ -11,28 +11,58 @@ import java.util.HexFormat;
 import java.util.Objects;
 import java.util.function.Function;
 
-/** Builds fixed-window middleware backed by a shared or local cache. */
+/**
+ * Builds fixed-window middleware that counts attempts in a {@link CacheStore}.
+ * Window boundaries fall on multiples of the window length in epoch seconds. Requests over quota receive HTTP 429 with
+ * {@code Retry-After} and {@code X-RateLimit-Reset}. Responses carry limit and remaining
+ * counts unless a downstream limiter already provided them. Use a shared store and
+ * consistent clocks and policy settings for a quota shared between instances.
+ */
 public final class RateLimiter {
     private final CacheStore store;
     private final Clock clock;
 
-    /** Creates a rate limiter with the given request limit and time window. */
+    /**
+     * Creates a limiter using the system UTC clock.
+     * @param store cache used to count attempts
+     */
     public RateLimiter(CacheStore store) {
         this(store, Clock.systemUTC());
     }
 
-    /** Creates a rate limiter with a caller-supplied clock. */
+    /**
+     * Creates a limiter with a caller-supplied clock.
+     * @param store cache used to count attempts
+     * @param clock clock used to determine the current window
+     */
     public RateLimiter(CacheStore store, Clock clock) {
         this.store = Objects.requireNonNull(store);
         this.clock = Objects.requireNonNull(clock);
     }
 
-    /** Shares one quota across all requests using this policy name. */
+    /**
+     * Shares one quota across all requests using the same route policy settings.
+     * @param policy non-blank policy name
+     * @param maxRequests quota per window, positive and below {@link Integer#MAX_VALUE}
+     * @param window positive duration in whole seconds
+     * @return middleware that limits requests using the route quota
+     * @throws IllegalArgumentException if the policy, quota, or window is invalid
+     */
     public Middleware route(String policy, int maxRequests, Duration window) {
         return policy("route", policy, maxRequests, window, request -> "");
     }
 
-    /** Gives each application-provided account key its own quota within this policy. */
+    /**
+     * Applies an independent quota to each application-provided account key.
+     * The application resolves the account. A null or blank key at request time raises
+     * {@link IllegalStateException}.
+     * @param policy non-blank policy name
+     * @param maxRequests quota per account per window, positive and below {@link Integer#MAX_VALUE}
+     * @param window positive duration in whole seconds
+     * @param accountKey function that resolves a non-blank account key from each request
+     * @return middleware that limits requests using the account quota
+     * @throws IllegalArgumentException if the policy, quota, or window is invalid
+     */
     public Middleware account(String policy, int maxRequests, Duration window,
                               Function<Request, String> accountKey) {
         return policy("account", policy, maxRequests, window, Objects.requireNonNull(accountKey));

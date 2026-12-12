@@ -9,7 +9,10 @@ import org.eclipse.jetty.session.SessionManager;
 import javax.sql.DataSource;
 import java.util.Objects;
 
-/** Selects the persistence backend for HTTP sessions. */
+/**
+ * Selects the persistence backend for HTTP sessions at application startup.
+ * Jetty manages session IDs, attributes, and expiration using the selected backend.
+ */
 public final class SessionStore {
     private final DataSource dataSource;
 
@@ -17,12 +20,19 @@ public final class SessionStore {
         this.dataSource = dataSource;
     }
 
-    /** Stores sessions in memory for the lifetime of the server. */
+    /**
+     * Selects server-local, in-memory sessions.
+     * @return a store whose sessions are lost when the server stops
+     */
     public static SessionStore inMemory() {
         return new SessionStore(null);
     }
 
-    /** Uses the application's PostgreSQL data source for Jetty session persistence. */
+    /**
+     * Selects Jetty's JDBC session persistence so server instances can share session data.
+     * @param dataSource application-managed PostgreSQL data source
+     * @return a store that persists serializable session attributes
+     */
     public static SessionStore postgres(DataSource dataSource) {
         return new SessionStore(Objects.requireNonNull(dataSource));
     }

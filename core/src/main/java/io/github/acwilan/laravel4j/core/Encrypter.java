@@ -14,7 +14,10 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 
-/** Authenticated string encryption with one active key and optional previous decryption keys. */
+/**
+ * Encrypts strings with AES-256-GCM. The application supplies and protects the keys.
+ * New payloads use the active key. Reads can also use previous keys retained during rotation.
+ */
 public final class Encrypter {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int NONCE_BYTES = 12;
@@ -26,7 +29,13 @@ public final class Encrypter {
         this.keys = List.copyOf(keys);
     }
 
-    /** Creates an encrypter from application configuration. */
+    /**
+     * Loads the active key from {@code APP_KEY} and optional previous keys from the
+     * comma-separated {@code APP_PREVIOUS_KEYS}. Each key is a Base64-encoded 32-byte value.
+     * @param environment application key configuration
+     * @return an encrypter using the configured keys
+     * @throws IllegalArgumentException if the active key is missing or any configured key is invalid
+     */
     public static Encrypter from(Environment environment) {
         var keys = new ArrayList<SecretKey>();
         keys.add(environment.required("APP_KEY", Encrypter::parseKey));
@@ -39,7 +48,12 @@ public final class Encrypter {
         return new Encrypter(keys);
     }
 
-    /** Encrypts text and returns an encoded authenticated payload. */
+    /**
+     * Encrypts UTF-8 text using the active key and a fresh random nonce.
+     * @param plaintext text to encrypt
+     * @return a versioned, URL-safe payload containing the nonce and authenticated ciphertext
+     * @throws IllegalStateException if encryption is unavailable
+     */
     public String encrypt(String plaintext) {
         byte[] nonce = new byte[NONCE_BYTES];
         RANDOM.nextBytes(nonce);
@@ -53,7 +67,14 @@ public final class Encrypter {
         }
     }
 
-    /** Authenticates and decrypts an encoded payload. */
+    /**
+     * Authenticates and decrypts a payload, trying the active key before any previous keys.
+     * @param ciphertext encoded payload from {@link #encrypt(String)}
+     * @return recovered text
+     * @throws IllegalArgumentException if the payload is malformed, unsupported, or fails
+     *         authentication with every configured key
+     * @throws IllegalStateException if decryption is unavailable
+     */
     public String decrypt(String ciphertext) {
         if (ciphertext == null || !ciphertext.startsWith(PREFIX)) {
             throw invalidCiphertext();

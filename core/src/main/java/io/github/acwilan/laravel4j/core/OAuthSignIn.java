@@ -6,13 +6,23 @@ import java.sql.Types;
 import java.util.Map;
 import java.util.Objects;
 
-/** OAuth authorization-code flows for PostgreSQL session accounts. */
+/**
+ * Runs OAuth authorization-code flows with PKCE for PostgreSQL session accounts.
+ * The application configures provider credentials, maps routes, and protects the
+ * account-linking POST with CSRF middleware. PostgreSQL holds pending attempts and
+ * provider account bindings. {@link SessionAuth} owns the local authenticated session.
+ */
 public final class OAuthSignIn {
     private final DataSource database;
     private final SessionAuth auth;
     private final Map<String, Provider> providers;
 
-    /** Configures OAuth sign-in and account linking. */
+    /**
+     * Configures OAuth sign-in and account linking.
+     * @param database application-managed data source containing the OAuth schema
+     * @param auth local session authentication using the same account database
+     * @param providers provider adapters keyed by the names used in entry and callback routes
+     */
     public OAuthSignIn(DataSource database, SessionAuth auth, Map<String, Provider> providers) {
         this.database = Objects.requireNonNull(database);
         this.auth = Objects.requireNonNull(auth);
@@ -21,10 +31,22 @@ public final class OAuthSignIn {
 
     /** Provides authorization and identity operations for an OAuth service. */
     public interface Provider {
-        /** Builds an authorization URL with state and the S256 challenge for verifier. */
+        /**
+         * Builds the authorization URL with state and an S256 PKCE challenge.
+         * @param state opaque state to be returned by the provider
+         * @param verifier secret used to derive the PKCE challenge
+         * @return provider authorization URL
+         * @throws Exception if the URL cannot be built
+         */
         String authorizationUrl(String state, String verifier) throws Exception;
 
-        /** Exchanges the code with its PKCE verifier and returns the provider's stable account ID. */
+        /**
+         * Exchanges a code and resolves a stable provider identity.
+         * @param code authorization code from the provider callback
+         * @param verifier PKCE secret from the matching attempt
+         * @return stable provider account ID, non-blank and at most 255 characters
+         * @throws Exception if exchange or identity lookup fails
+         */
         String subject(String code, String verifier) throws Exception;
     }
 
@@ -36,7 +58,16 @@ public final class OAuthSignIn {
         LINKED
     }
 
-    /** Starts OAuth sign-in and returns the provider authorization URL. */
+    /**
+     * Starts provider sign-in for a guest. A successful callback requires an existing
+     * provider binding to a local account.
+     * @param request current HTTP request
+     * @param provider configured provider name
+     * @return a non-cacheable redirect to the provider's authorization endpoint
+     * @throws HttpException for an unknown provider (404), an already-authenticated user (409),
+     *         or a provider failure (502)
+     * @throws SQLException if the session lookup or attempt storage fails
+     */
     public Response beginSignIn(Request request, String provider) throws SQLException {
         if (auth.currentUser(request).isPresent()) {
             throw new HttpException(409, "Sign out before starting provider sign-in");
@@ -44,7 +75,16 @@ public final class OAuthSignIn {
         return begin(request, provider, null);
     }
 
-    /** Starts linking an OAuth identity to the current account. */
+    /**
+     * Starts linking a provider identity to the currently authenticated account.
+     * The calling route must enforce CSRF protection.
+     * @param request authenticated POST request
+     * @param provider configured provider name
+     * @return a non-cacheable redirect to the provider's authorization endpoint
+     * @throws HttpException for a guest (401), an unknown provider (404), a non-POST request (405),
+     *         or a provider failure (502)
+     * @throws SQLException if the session lookup or attempt storage fails
+     */
     public Response beginLink(Request request, String provider) throws SQLException {
         if (!request.method().equals("POST")) {
             throw new HttpException(405, "Provider linking requires POST");
@@ -53,7 +93,19 @@ public final class OAuthSignIn {
         return begin(request, provider, user.id());
     }
 
-    /** Consumes a pending attempt on the provider-specific callback route. */
+    /**
+     * Completes the callback using an attempt bound to the same session, provider, and
+     * local account state. Attempts expire after ten minutes. Starting another attempt for
+     * the same session and provider replaces the previous one. A matching attempt is consumed
+     * before handling a provider denial or exchanging the code, so it cannot be retried.
+     * @param request callback request with the provider's state and authorization code
+     * @param name configured provider name taken from the callback route
+     * @return whether the callback signed in a local account or linked a provider account
+     * @throws HttpException for an invalid, expired, or denied callback (400), an unlinked
+     *         sign-in identity (403), an unknown provider (404), an occupied binding (409),
+     *         or a provider failure or invalid provider identity (502)
+     * @throws SQLException if account, session identity, or attempt database operations fail
+     */
     public Result complete(Request request, String name) throws SQLException {
         Provider provider = provider(name);
         byte[] digest = OpaqueSecrets.digestToken(parameter(request, "state"));
