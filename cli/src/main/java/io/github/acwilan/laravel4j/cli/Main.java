@@ -13,7 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Entry point for the Laravel4j project generator. */
+/**
+ * Entry point for the Laravel4j project generator.
+ * Creates a starter project in a new directory under the current working directory.
+ */
 public final class Main {
     private static final String USAGE = "Usage: java -jar laravel4j-cli.jar new <app-name> [--starter <react|vue|server-rendered|api|ai>]";
     private static final Pattern APP_NAME = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
@@ -21,7 +24,11 @@ public final class Main {
     private Main() {
     }
 
-    /** Runs the project generator with the supplied command-line arguments. */
+    /**
+     * Prints usage or generates a new project. Invalid commands exit with status 2 and generation failures exit with status 1.
+     *
+     * @param args {@code --help} or {@code new <app-name> [--starter <react|vue|server-rendered|api|ai>]}. The default starter is {@code react}.
+     */
     public static void main(String[] args) {
         var arguments = List.of(args);
         if (arguments.equals(List.of("--help")) || arguments.equals(List.of("-h"))

@@ -11,6 +11,7 @@ import io.github.acwilan.laravel4j.core.Router;
 import java.util.List;
 import java.util.Map;
 
+/** Registers a demo endpoint that runs an agent with a scripted {@link FakeModelProvider}. */
 final class Routes {
     private Routes() {
     }

@@ -5,6 +5,7 @@ import io.github.acwilan.laravel4j.core.Router;
 
 import java.util.Map;
 
+/** Registers the JSON status endpoint at {@code /api/status}. */
 final class Routes {
     private Routes() {
     }

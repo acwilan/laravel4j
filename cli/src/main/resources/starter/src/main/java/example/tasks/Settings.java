@@ -7,7 +7,16 @@ import io.github.acwilan.laravel4j.messaging.SmtpTransport;
 import java.net.URI;
 import java.util.function.Function;
 
-/** Application configuration for HTTP, database, mail and rendering. */
+/**
+ * Application configuration for HTTP, database, mail and rendering.
+ *
+ * @param host HTTP bind address
+ * @param port HTTP port, or zero to assign one automatically
+ * @param database PostgreSQL connection settings
+ * @param poolSize maximum database pool size
+ * @param mail mail delivery and public link settings
+ * @param ssrEndpoint Inertia rendering endpoint, or an empty string for client-side rendering
+ */
 record Settings(String host, int port, DatabaseSettings database, int poolSize, Mail mail, String ssrEndpoint) {
     static Settings from(Environment environment) {
         return from(environment, null, null);
@@ -43,7 +52,17 @@ record Settings(String host, int port, DatabaseSettings database, int poolSize, 
         return value;
     }
 
-    /** Mail delivery and public link settings for the Tasks app. */
+    /**
+     * Mail delivery and public link settings for the Tasks app.
+     *
+     * @param origin public application origin used to construct account links
+     * @param host SMTP server hostname
+     * @param port SMTP server port
+     * @param from sender email address
+     * @param username SMTP username, or an empty string for unauthenticated delivery
+     * @param password SMTP password
+     * @param startTls whether to enable STARTTLS
+     */
     record Mail(String origin, String host, int port, String from, String username, String password,
                 boolean startTls) {
         @Override
