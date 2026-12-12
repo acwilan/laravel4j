@@ -72,6 +72,11 @@ public final class Main implements Callable<Integer> {
         this.schedules = schedules;
     }
 
+    /**
+     * Runs the selected application command using system configuration and console I/O.
+     *
+     * @param args command and options, or an empty array to start the HTTP server
+     */
     public static void main(String[] args) {
         Console console = System.console();
         PrintWriter out = new PrintWriter(System.out, true);
@@ -85,6 +90,12 @@ public final class Main implements Callable<Integer> {
         }
     }
 
+    /**
+     * Starts the HTTP server when no subcommand is supplied.
+     *
+     * @return the successful command exit code after the server stops
+     * @throws Exception if starting or running the server fails
+     */
     @Override
     public Integer call() throws Exception {
         return serveCommand(null, null);

@@ -28,11 +28,29 @@ final class Tasks {
 
     private static final Field<Long> OWNER_ID = DSL.field(DSL.name("owner_id"), Long.class);
 
-    /** A task paired with its owning account. */
+    /**
+     * A task paired with its owning account.
+     *
+     * @param task stored task
+     * @param ownerId account identifier, or {@code null} for an unassigned legacy task
+     */
     record OwnedTask(Task task, Long ownerId) {}
-    /** The task fields needed for a list response. */
+    /**
+     * The task fields needed for a list response.
+     *
+     * @param id task identifier
+     * @param title task title
+     * @param completed whether the task is complete
+     * @param createdAt ISO-8601 creation instant, or {@code null} when no creation record exists
+     */
     record ListedTask(UUID id, String title, boolean completed, String createdAt) {}
-    /** A page of tasks and its navigation state. */
+    /**
+     * A page of tasks and its navigation state.
+     *
+     * @param tasks tasks on this page
+     * @param number one-based page number
+     * @param hasNext whether a following page exists
+     */
     record Page(List<ListedTask> tasks, int number, boolean hasNext) {}
 
     private final Database database;

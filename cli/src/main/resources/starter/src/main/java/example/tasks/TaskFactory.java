@@ -11,7 +11,15 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 
-/** Builds an owned task fixture with configurable values. */
+/**
+ * Builds an owned task fixture with configurable values.
+ *
+ * @param id task identifier
+ * @param ownerId identifier of an existing account
+ * @param title task title
+ * @param isCompleted initial completion state
+ * @param createdAt creation timestamp, or {@code null} to omit the creation record
+ */
 record TaskFactory(UUID id, long ownerId, String title, boolean isCompleted, OffsetDateTime createdAt) {
     static TaskFactory forOwner(long ownerId, String title) {
         return new TaskFactory(UUID.randomUUID(), ownerId, title, false, null);

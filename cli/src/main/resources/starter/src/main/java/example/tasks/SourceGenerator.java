@@ -18,7 +18,9 @@ final class SourceGenerator {
     /** The types of application component the command can scaffold. */
     enum Kind {
         CONTROLLER("src/main/java", """
+                /** Handles a request and returns a plain-text response. */
                 public final class %s implements io.github.acwilan.laravel4j.core.Handler {
+                    /** {@inheritDoc} */
                     @Override
                     public io.github.acwilan.laravel4j.core.Response handle(
                             io.github.acwilan.laravel4j.core.Request request) {
@@ -27,7 +29,9 @@ final class SourceGenerator {
                 }
                 """),
         MIDDLEWARE("src/main/java", """
+                /** Passes requests to the next handler in the middleware chain. */
                 public final class %s implements io.github.acwilan.laravel4j.core.Middleware {
+                    /** {@inheritDoc} */
                     @Override
                     public io.github.acwilan.laravel4j.core.Response handle(
                             io.github.acwilan.laravel4j.core.Request request,
@@ -37,11 +41,18 @@ final class SourceGenerator {
                 }
                 """),
         PROVIDER("src/main/java", """
+                /** Provides application setup and route registration hooks. */
                 public final class %s implements io.github.acwilan.laravel4j.core.ServiceProvider {
+                    /** Runs during service registration. */
                     @Override
                     public void register() {
                     }
 
+                    /**
+                     * Runs after providers have registered.
+                     *
+                     * @param router the application router
+                     */
                     @Override
                     public void boot(io.github.acwilan.laravel4j.core.Router router) {
                     }

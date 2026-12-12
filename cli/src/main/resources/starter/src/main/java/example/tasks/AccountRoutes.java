@@ -174,13 +174,31 @@ final class AccountRoutes implements AutoCloseable {
         Optional<String> issue() throws SQLException;
     }
 
-    /** The email submitted for a password reset link. */
+    /**
+     * The email submitted for a password reset link.
+     *
+     * @param email account email address
+     */
     private record ResetRequest(String email) {}
-    /** The reset token and replacement password submitted by the user. */
+    /**
+     * The reset token and replacement password submitted by the user.
+     *
+     * @param token password reset token
+     * @param password replacement password
+     */
     private record Reset(String token, char[] password) {}
-    /** The token submitted to verify an email address. */
+    /**
+     * The token submitted to verify an email address.
+     *
+     * @param token email verification token
+     */
     private record Verification(String token) {}
 
-    /** The submitted sign-in or registration credentials. */
+    /**
+     * The submitted sign-in or registration credentials.
+     *
+     * @param email account email address
+     * @param password submitted password
+     */
     private record Credentials(String email, char[] password) {}
 }

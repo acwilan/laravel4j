@@ -5,6 +5,7 @@ import io.github.acwilan.laravel4j.inertia.Views;
 
 import java.util.Map;
 
+/** Registers the home route and renders its template using {@link Views}. */
 final class Routes {
     private Routes() {
     }
