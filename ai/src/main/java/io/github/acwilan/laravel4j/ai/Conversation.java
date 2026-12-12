@@ -5,7 +5,11 @@ import java.util.List;
 
 import static io.github.acwilan.laravel4j.ai.ModelProvider.Message;
 
-/** An application-owned, in-memory transcript. Use one instance per conversation. */
+/**
+ * An application-owned, in-memory transcript. Keep one instance per conversation and pass it to
+ * {@link Agent#run} on each turn. Applications can save a {@link #history()} snapshot and use it
+ * to seed a conversation after restoring it.
+ */
 public final class Conversation {
     private final List<Message> messages;
     private boolean running;
@@ -15,12 +19,21 @@ public final class Conversation {
         this(List.of());
     }
 
-    /** Creates a conversation seeded with the supplied history. */
+    /**
+     * Creates a conversation with a copy of the supplied history.
+     *
+     * @param history messages in chronological order
+     * @throws NullPointerException if the list or an element is null
+     */
     public Conversation(List<Message> history) {
         messages = new ArrayList<>(List.copyOf(history));
     }
 
-    /** Returns an immutable snapshot of the conversation history. */
+    /**
+     * Takes a snapshot of the saved messages.
+     *
+     * @return immutable history in chronological order
+     */
     public synchronized List<Message> history() {
         return List.copyOf(messages);
     }

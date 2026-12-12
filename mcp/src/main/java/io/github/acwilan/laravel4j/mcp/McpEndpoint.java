@@ -29,7 +29,22 @@ import java.util.function.Function;
 
 import static io.modelcontextprotocol.spec.McpSchema.ErrorCodes.*;
 
-/** Registers policy-filtered MCP tools and resources on a Laravel4j {@link Router}. */
+/**
+ * Hosts MCP tools and resources over a stateless JSON-RPC endpoint on a Laravel4j {@link Router}.
+ * The endpoint authenticates each POST and applies application policies to discovery, tool calls,
+ * and resource reads. Configure registrations during application startup and mount them before
+ * starting the HTTP server.
+ *
+ * {@snippet :
+ * var endpoint = new McpEndpoint<>("notes", "1.0", auth::authenticate, policies);
+ * endpoint.tool(findNote, FindNoteInput.class, Ability.READ, notebook, notes::find);
+ * endpoint.resource(guide, Ability.READ, notebook, notes::readGuide);
+ * endpoint.mount(router, "/mcp");
+ * }
+ *
+ * @param <U> authenticated actor type
+ * @param <A> application policy ability type
+ */
 public final class McpEndpoint<U, A> {
     private static final String ACTOR = "laravel4j.mcp.actor";
 
@@ -40,7 +55,16 @@ public final class McpEndpoint<U, A> {
     private final Map<String, Entry<U, A>> tools = new LinkedHashMap<>();
     private final Map<String, Entry<U, A>> resources = new LinkedHashMap<>();
 
-    /** Configures the endpoint identity, authentication and authorization. */
+    /**
+     * Creates an endpoint with application-supplied authentication and policies.
+     *
+     * @param name server name advertised during initialization
+     * @param version server version advertised during initialization
+     * @param authenticate resolves a caller from each request, returning an empty optional
+     *        if credentials are missing or invalid
+     * @param authorization policies used for discovery and direct access
+     * @throws NullPointerException if an argument is null
+     */
     public McpEndpoint(String name, String version, Function<Request, Optional<U>> authenticate,
                        Authorization<U, A> authorization) {
         this.name = Objects.requireNonNull(name);
@@ -49,7 +73,21 @@ public final class McpEndpoint<U, A> {
         this.authorization = Objects.requireNonNull(authorization);
     }
 
-    /** Registers a tool with typed input and a policy check. */
+    /**
+     * Registers a tool whose input schema is advertised to authorized callers and checked by the MCP SDK
+     * before invocation. Arguments are decoded into the declared Java type. A schema violation or
+     * decoding failure produces a tool error result without invoking the handler.
+     *
+     * @param <T> decoded argument type
+     * @param tool MCP metadata including the required input schema
+     * @param inputType Java type to decode the arguments into
+     * @param ability permission required for discovery and invocation
+     * @param policyResource subject supplied to the authorization policy
+     * @param invoke handler receiving the authenticated actor and decoded arguments and returning the tool result
+     * @return this endpoint for further registration
+     * @throws IllegalArgumentException if the tool name is already registered
+     * @throws NullPointerException if an argument, tool name, or input schema is null
+     */
     public <T> McpEndpoint<U, A> tool(McpSchema.Tool tool, Class<T> inputType, A ability, Object policyResource,
                                     BiFunction<U, T, McpSchema.CallToolResult> invoke) {
         Objects.requireNonNull(tool.inputSchema(), "Tool input schema is required");
@@ -70,7 +108,17 @@ public final class McpEndpoint<U, A> {
         return this;
     }
 
-    /** Registers a resource with a policy check. */
+    /**
+     * Registers a resource at a fixed absolute URI.
+     *
+     * @param resource MCP metadata including its absolute URI
+     * @param ability permission required for discovery and reads
+     * @param policyResource subject supplied to the authorization policy
+     * @param read handler receiving the authenticated actor and returning the resource contents
+     * @return this endpoint for further registration
+     * @throws IllegalArgumentException if the resource URI is malformed, relative, or already registered
+     * @throws NullPointerException if an argument or the resource URI is null
+     */
     public McpEndpoint<U, A> resource(McpSchema.Resource resource, A ability, Object policyResource,
                                       Function<U, McpSchema.ReadResourceResult> read) {
         var uri = URI.create(resource.uri());
@@ -84,7 +132,17 @@ public final class McpEndpoint<U, A> {
         return this;
     }
 
-    /** Mounts a snapshot of the registered tools and resources on an explicit route. */
+    /**
+     * Mounts a snapshot of the registered tools and resources on the given path.
+     * POST handles requests and notifications. GET and DELETE return HTTP 405.
+     * POSTs bearing an Origin header receive HTTP 403. An unauthenticated caller receives
+     * HTTP 401 with a Bearer challenge. Accepted notifications receive HTTP 202.
+     * Denied calls and reads use the same JSON-RPC errors as unavailable items.
+     * Later registrations do not affect an already mounted route.
+     *
+     * @param router application router that will serve the endpoint
+     * @param path route path for the MCP endpoint
+     */
     public void mount(Router router, String path) {
         var transport = new RouteTransport();
         var toolEntries = Map.copyOf(tools);
