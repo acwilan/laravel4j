@@ -16,11 +16,19 @@ import com.github.scribejava.core.pkce.PKCECodeChallengeMethod;
 import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
 
-/** GitHub OAuth App adapter. Configure the callback URL from a trusted public origin. */
+/**
+ * Adapts a GitHub OAuth App for {@link OAuthSignIn}. It uses the GitHub account's numeric
+ * ID as the subject and uses the provider access token only to fetch that identity.
+ */
 public final class GitHubOAuthProvider implements OAuthSignIn.Provider {
     private final OAuth20Service service;
 
-    /** Configures GitHub OAuth with the supplied client settings. */
+    /**
+     * Configures the GitHub adapter to request {@code read:user} access.
+     * @param clientId registered OAuth App client ID
+     * @param clientSecret OAuth App secret supplied by the application
+     * @param callbackUrl registered callback URL configured from a trusted public origin
+     */
     public GitHubOAuthProvider(String clientId, String clientSecret, String callbackUrl) {
         service = new ServiceBuilder(clientId)
                 .apiSecret(clientSecret)

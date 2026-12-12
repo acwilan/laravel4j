@@ -6,7 +6,15 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
-/** PostgreSQL accounts authenticated through the HTTP session. */
+/**
+ * Authenticates local accounts using passwords and server-side HTTP sessions.
+ * PostgreSQL holds account records and password hashes. The session holds the account ID
+ * and session version. The application owns credential collection and any additional
+ * registration, email verification, or access policy.
+ *
+ * @see AccountLinks
+ * @see OAuthSignIn
+ */
 public final class SessionAuth {
     private static final String SESSION_VERSION = "laravel4j.auth.version";
     private static final String USER_ID = "laravel4j.auth.userId";
@@ -14,15 +22,30 @@ public final class SessionAuth {
     private final DataSource database;
     private final String dummyHash = PasswordHasher.hash(new char[0]);
 
-    /** Configures authentication with the supplied data source and password hasher. */
+    /**
+     * Uses the supplied data source for local accounts.
+     * @param database application-managed data source containing the session authentication schema
+     */
     public SessionAuth(DataSource database) {
         this.database = Objects.requireNonNull(database);
     }
 
-    /** The account identity stored in the session. */
+    /**
+     * Identifies a local account without exposing its credentials.
+     * @param id database account ID
+     * @param email account email address
+     */
     public record User(long id, String email) {}
 
-    /** Registers and signs in a user. An empty result indicates a duplicate email. */
+    /**
+     * Creates a local account and signs it in, renewing the session ID on success.
+     * @param request current HTTP request
+     * @param email address to strip and lowercase before storing
+     * @param password password to hash, with the input array owned by the caller
+     * @return the signed-in account, or empty if the normalized email already exists
+     * @throws IllegalArgumentException if the normalized email or password is empty
+     * @throws SQLException if the account cannot be inserted
+     */
     public Optional<User> register(Request request, String email, char[] password) throws SQLException {
         String normalized = normalize(email);
         if (normalized.isEmpty() || password.length == 0) {
@@ -48,7 +71,14 @@ public final class SessionAuth {
         return Optional.of(user);
     }
 
-    /** Signs in a user. An empty result indicates invalid credentials. */
+    /**
+     * Checks the supplied password and renews the session ID on success.
+     * @param request current HTTP request
+     * @param email address to strip and lowercase before lookup
+     * @param password candidate password, with the input array owned by the caller
+     * @return the signed-in account, or empty if the account or password does not match
+     * @throws SQLException if the account lookup fails
+     */
     public Optional<User> signIn(Request request, String email, char[] password) throws SQLException {
         String normalized = normalize(email);
         User user = null;
@@ -73,12 +103,21 @@ public final class SessionAuth {
         return Optional.of(user);
     }
 
-    /** Removes the authenticated identity from the session. */
+    /**
+     * Invalidates the entire current session, including application attributes, if one exists.
+     * @param request current HTTP request
+     */
     public void signOut(Request request) {
         request.existingSession().ifPresent(Session::invalidate);
     }
 
-    /** Looks up the authenticated session user. */
+    /**
+     * Resolves the account from an existing session without creating a session.
+     * A deleted account or changed session version causes the existing session to be invalidated.
+     * @param request current HTTP request
+     * @return the account if the session contains a current identity, or empty otherwise
+     * @throws SQLException if the account lookup fails
+     */
     public Optional<User> currentUser(Request request) throws SQLException {
         var session = request.existingSession();
         Optional<Long> id = session.flatMap(value -> value.get(USER_ID, Long.class));
@@ -99,7 +138,11 @@ public final class SessionAuth {
         }
     }
 
-    /** Returns the authenticated user or rejects the request. */
+    /**
+     * Runs the next handler only when {@link #currentUser(Request)} resolves an account.
+     * @param guest application handler that determines the response for unauthenticated requests
+     * @return middleware that checks for an authenticated session
+     */
     public Middleware requireUser(Handler guest) {
         Objects.requireNonNull(guest);
         return (request, next) -> currentUser(request).isPresent() ? next.handle(request) : guest.handle(request);
