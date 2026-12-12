@@ -16,7 +16,15 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-/** Registers and dispatches HTTP routes. */
+/**
+ * Registers routes before {@link Application} startup. Routes match complete
+ * path segments, preferring a literal over a parameter at the first point of
+ * difference. The selected path returns 405 with an Allow header if it has no
+ * matching method, and an unmatched path returns 404. HEAD falls back to GET
+ * when there is no explicit HEAD handler for the selected path.
+ * <p>Route names are unique across methods and groups. Use
+ * {@link #url(String, Map)} to generate links to named routes.
+ */
 public final class Router {
     private static final Pattern PARAMETER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern METHOD = Pattern.compile("[A-Z]+");
@@ -26,7 +34,12 @@ public final class Router {
     private final Map<String, List<String>> namedRoutes = new HashMap<>();
     private Broadcasting<?, ?> broadcasting;
 
-    /** Enables the WebSocket subscription endpoint at /broadcasting. */
+    /**
+     * Enables the WebSocket subscription endpoint at {@code /broadcasting}.
+     *
+     * @param broadcasting the broadcasting configuration
+     * @throws IllegalStateException if broadcasting has already been configured
+     */
     public void broadcasting(Broadcasting<?, ?> broadcasting) {
         if (this.broadcasting != null) {
             throw new IllegalStateException("Broadcasting is already configured");
@@ -34,67 +47,173 @@ public final class Router {
         this.broadcasting = Objects.requireNonNull(broadcasting);
     }
 
-    /** Registers a handler for an HTTP method and path pattern. */
+    /**
+     * Registers an HTTP route.
+     * Use a unique placeholder such as {@code {id}} for a whole path segment.
+     *
+     * @param method the HTTP method in uppercase ASCII letters
+     * @param path the slash-prefixed pattern
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the method or pattern is invalid, or the method and pattern already exist
+     */
     public void on(String method, String path, Handler handler) {
         register(method, path, null, handler);
     }
 
-    /** Registers a named handler for an HTTP method and path pattern. */
+    /**
+     * Registers a named HTTP route.
+     * Use a unique placeholder such as {@code {id}} for a whole path segment.
+     *
+     * @param method the HTTP method in uppercase ASCII letters
+     * @param path the slash-prefixed pattern
+     * @param name the unique, nonblank route name
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the method or pattern is invalid, or the method and pattern already exist,
+     or the name is blank or already registered
+     */
     public void on(String method, String path, String name, Handler handler) {
         register(method, path, Objects.requireNonNull(name), handler);
     }
 
-    /** Registers a GET route. */
+    /**
+     * Registers a GET route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+     */
     public void get(String path, Handler handler) {
         on("GET", path, handler);
     }
 
-    /** Registers a named GET route. */
+    /**
+     * Registers a named GET route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param name the unique, nonblank route name
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+     */
     public void get(String path, String name, Handler handler) {
         on("GET", path, name, handler);
     }
 
-    /** Registers a POST route. */
+    /**
+     * Registers a POST route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+     */
     public void post(String path, Handler handler) {
         on("POST", path, handler);
     }
 
-    /** Registers a named POST route. */
+    /**
+     * Registers a named POST route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param name the unique, nonblank route name
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+     */
     public void post(String path, String name, Handler handler) {
         on("POST", path, name, handler);
     }
 
-    /** Registers a PATCH route. */
+    /**
+     * Registers a PATCH route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+     */
     public void patch(String path, Handler handler) {
         on("PATCH", path, handler);
     }
 
-    /** Registers a named PATCH route. */
+    /**
+     * Registers a named PATCH route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param name the unique, nonblank route name
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+     */
     public void patch(String path, String name, Handler handler) {
         on("PATCH", path, name, handler);
     }
 
-    /** Registers a DELETE route. */
+    /**
+     * Registers a DELETE route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+     */
     public void delete(String path, Handler handler) {
         on("DELETE", path, handler);
     }
 
-    /** Registers a named DELETE route. */
+    /**
+     * Registers a named DELETE route.
+     *
+     * @param path the slash-prefixed pattern
+     * @param name the unique, nonblank route name
+     * @param handler the handler to invoke
+     * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+     */
     public void delete(String path, String name, Handler handler) {
         on("DELETE", path, name, handler);
     }
 
-    /** Registers the conventional CRUD routes under the given path and name prefix. */
+    /**
+     * Registers the resource actions with conventional method and name suffixes.
+     * For a base path of {@code /items} and a resource parameter of {@code id},
+     * the routes are:
+     * <ul>
+     * <li>GET {@code /items} (.index), GET {@code /items/create} (.create),
+     * and POST {@code /items} (.store)</li>
+     * <li>GET {@code /items/{id}} (.show) and GET {@code /items/{id}/edit} (.edit)</li>
+     * <li>PUT and PATCH {@code /items/{id}} (.update names the PUT route)</li>
+     * <li>DELETE {@code /items/{id}} (.destroy)</li>
+     * </ul>
+     * All actions are validated before any are added.
+     *
+     * @param path the slash-prefixed pattern
+     * @param name the nonblank prefix for the action names
+     * @param parameter the member parameter name without braces
+     * @param controller the action handlers
+     * @throws IllegalArgumentException if a pattern or name is invalid or conflicts with an existing route
+     */
     public void resource(String path, String name, String parameter, ResourceController controller) {
         registerResource(path, name, parameter, controller, List.of());
     }
 
-    /** Builds a URL for a named route. */
+    /**
+     * Builds an origin-relative URL for a named route without path parameters.
+     *
+     * @param name the registered route name
+     * @return the encoded path
+     * @throws IllegalArgumentException if the name is unknown or the route requires parameters
+     */
     public String url(String name) {
         return url(name, Map.of());
     }
 
-    /** Generates an origin-relative URL using exactly the parameters declared by the route. */
+    /**
+     * Builds an origin-relative URL, percent-encoding parameter values as individual UTF-8 path segments.
+     *
+     * @param name the registered route name
+     * @param parameters exactly the parameters declared by the route, with values converted using {@code toString()}
+     * @return the encoded path
+     * @throws IllegalArgumentException if the name is unknown, parameters are missing or extra, or a value
+     is null, empty, {@code .}, or {@code ..}
+     */
     public String url(String name, Map<String, ?> parameters) {
         List<String> template = namedRoutes.get(Objects.requireNonNull(name));
         if (template == null) {
@@ -127,7 +246,14 @@ public final class Router {
         return url.isEmpty() ? "/" : url.toString();
     }
 
-    /** Registers routes with shared group settings. */
+    /**
+     * Configures routes with a common path prefix and middleware.
+     *
+     * @param prefix the slash-prefixed group path, or {@code /} for no prefix
+     * @param middleware the layer wrapping routes registered in the group
+     * @param configure the callback invoked immediately to register group routes
+     * @throws IllegalArgumentException if the prefix or a registration is invalid
+     */
     public void group(String prefix, Middleware middleware, Consumer<Group> configure) {
         shape(prefix);
         configure.accept(new Group(prefix.equals("/") ? "" : prefix,
@@ -323,7 +449,12 @@ public final class Router {
         }
     }
 
-    /** Registers routes within a shared scope. */
+    /**
+     * Registers routes during a {@link Router#group(String, Middleware, Consumer)}
+     * callback. Nested groups extend the path and middleware chain. A route path
+     * of {@code /} refers to the current group prefix. Route names are shared
+     * across the router.
+     */
     public final class Group {
         private final String prefix;
         private final List<Middleware> middleware;
@@ -333,62 +464,161 @@ public final class Router {
             this.middleware = middleware;
         }
 
-        /** Registers a handler in this group. */
+        /**
+         * Registers an HTTP route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param method the HTTP method in uppercase ASCII letters
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the method or pattern is invalid, or the method and pattern already exist
+         */
         public void on(String method, String path, Handler handler) {
             register(method, join(path), null, wrap(handler, middleware));
         }
 
-        /** Registers a named handler in this group. */
+        /**
+         * Registers a named HTTP route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param method the HTTP method in uppercase ASCII letters
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the unique, nonblank route name
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the method or pattern is invalid, or the method and pattern already exist,
+     or the name is blank or already registered
+         */
         public void on(String method, String path, String name, Handler handler) {
             register(method, join(path), Objects.requireNonNull(name), wrap(handler, middleware));
         }
 
-        /** Registers a GET route in this group. */
+        /**
+         * Registers a GET route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+         */
         public void get(String path, Handler handler) {
             on("GET", path, handler);
         }
 
-        /** Registers a named GET route in this group. */
+        /**
+         * Registers a named GET route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the unique, nonblank route name
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+         */
         public void get(String path, String name, Handler handler) {
             on("GET", path, name, handler);
         }
 
-        /** Registers a POST route in this group. */
+        /**
+         * Registers a POST route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+         */
         public void post(String path, Handler handler) {
             on("POST", path, handler);
         }
 
-        /** Registers a named POST route in this group. */
+        /**
+         * Registers a named POST route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the unique, nonblank route name
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+         */
         public void post(String path, String name, Handler handler) {
             on("POST", path, name, handler);
         }
 
-        /** Registers a PATCH route in this group. */
+        /**
+         * Registers a PATCH route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+         */
         public void patch(String path, Handler handler) {
             on("PATCH", path, handler);
         }
 
-        /** Registers a named PATCH route in this group. */
+        /**
+         * Registers a named PATCH route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the unique, nonblank route name
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+         */
         public void patch(String path, String name, Handler handler) {
             on("PATCH", path, name, handler);
         }
 
-        /** Registers a DELETE route in this group. */
+        /**
+         * Registers a DELETE route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist
+         */
         public void delete(String path, Handler handler) {
             on("DELETE", path, handler);
         }
 
-        /** Registers a named DELETE route in this group. */
+        /**
+         * Registers a named DELETE route.
+         * The route uses the group prefix and middleware.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the unique, nonblank route name
+         * @param handler the handler to invoke
+         * @throws IllegalArgumentException if the route pattern is invalid or the method and pattern already exist,
+     or the name is blank or already registered
+         */
         public void delete(String path, String name, Handler handler) {
             on("DELETE", path, name, handler);
         }
 
-        /** Registers conventional resource routes in this group. */
+        /**
+         * Registers resource actions under the group prefix and middleware.
+         * See {@link Router#resource(String, String, String, ResourceController)}
+         * for the route patterns and names.
+         *
+         * @param path the slash-prefixed pattern relative to the group prefix
+         * @param name the nonblank prefix for the action names
+         * @param parameter the member parameter name without braces
+         * @param controller the action handlers
+         * @throws IllegalArgumentException if a pattern or name is invalid or conflicts with an existing route
+         */
         public void resource(String path, String name, String parameter, ResourceController controller) {
             registerResource(join(path), name, parameter, controller, middleware);
         }
 
-        /** Registers a nested group. */
+        /**
+         * Configures a subgroup whose middleware runs inside the parent middleware.
+         *
+         * @param path the slash-prefixed path relative to this group
+         * @param layer the additional middleware layer
+         * @param configure the callback invoked immediately to register subgroup routes
+         * @throws IllegalArgumentException if the path or a registration is invalid
+         */
         public void group(String path, Middleware layer, Consumer<Group> configure) {
             List<Middleware> layers = new ArrayList<>(middleware);
             layers.add(Objects.requireNonNull(layer));

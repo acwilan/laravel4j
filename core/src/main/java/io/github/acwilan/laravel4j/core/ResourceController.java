@@ -1,25 +1,71 @@
 package io.github.acwilan.laravel4j.core;
 
-/** Handles the conventional actions registered by {@link Router#resource}. */
+/**
+ * Handles the conventional actions registered by {@link Router#resource}.
+ * Member actions can read the configured resource parameter using
+ * {@link Request#pathParam(String)}.
+ */
 public interface ResourceController {
-    /** Handles a request to list resources. */
+    /**
+     * Lists the resources.
+     *
+     * @param request the matched collection route request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response index(Request request) throws Exception;
 
-    /** Handles a request to show the resource creation form. */
+    /**
+     * Shows the creation form.
+     *
+     * @param request the matched collection route request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response create(Request request) throws Exception;
 
-    /** Handles a request to create a resource. */
+    /**
+     * Creates a resource from the request.
+     *
+     * @param request the matched collection route request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response store(Request request) throws Exception;
 
-    /** Handles a request to show a resource. */
+    /**
+     * Shows a resource.
+     *
+     * @param request the matched member request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response show(Request request) throws Exception;
 
-    /** Handles a request to show the resource editing form. */
+    /**
+     * Shows the editing form for a resource.
+     *
+     * @param request the matched member request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response edit(Request request) throws Exception;
 
-    /** Handles a request to update a resource. */
+    /**
+     * Updates a resource.
+     *
+     * @param request the matched member request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response update(Request request) throws Exception;
 
-    /** Handles a request to delete a resource. */
+    /**
+     * Deletes a resource.
+     *
+     * @param request the matched member request
+     * @return the non-null response to send
+     * @throws Exception if the action fails
+     */
     Response destroy(Request request) throws Exception;
 }

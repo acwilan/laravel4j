@@ -12,6 +12,10 @@ public final class UnicodeText {
      * and appends {@code suffix} only if text was omitted. The suffix is outside
      * the limit. A zero limit keeps none of the input.
      *
+     * @param text the input text
+     * @param maxGraphemes the maximum number of input grapheme clusters to retain
+     * @param suffix the text to append after truncation
+     * @return the original text if within the limit, otherwise the retained prefix and suffix
      * @throws IllegalArgumentException if the limit is negative
      * @throws NullPointerException if the text or suffix is null
      */

@@ -5,17 +5,38 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Configures reporting and the public response for unexpected request failures. */
+/**
+ * Configures how unexpected request exceptions are reported and rendered.
+ * The application converts {@link HttpException} and validation failures
+ * directly to responses. For unexpected exceptions it calls the reporter
+ * before the renderer. Reporter runtime failures are logged and rendering
+ * continues. A renderer runtime failure, null result, or non-5xx status
+ * falls back to a generic 500 response.
+ *
+ * @param reporter the callback receiving the original failure
+ * @param renderer the supplier of a non-null, client-safe 5xx response
+ */
 public record ErrorHandling(Consumer<Failure> reporter, Supplier<Response> renderer) {
     private static final System.Logger LOG = System.getLogger(Application.class.getName());
 
-    /** Configures error reporting and client-facing error responses. */
+    /**
+     * Creates a request error policy.
+     *
+     * @param reporter the callback receiving the original failure
+     * @param renderer the supplier of a non-null, client-safe 5xx response
+     * @throws NullPointerException if either callback is null
+     */
     public ErrorHandling {
         Objects.requireNonNull(reporter);
         Objects.requireNonNull(renderer);
     }
 
-    /** Returns the default error-handling configuration. */
+    /**
+     * Reports exception type and location through the application logger and
+     * renders a plain-text 500 response with {@code Internal Server Error}.
+     *
+     * @return the default policy
+     */
     public static ErrorHandling defaults() {
         return new ErrorHandling(ErrorHandling::logFailure, ErrorHandling::genericResponse);
     }
@@ -58,7 +79,12 @@ public record ErrorHandling(Consumer<Failure> reporter, Supplier<Response> rende
                 "location", location.length == 0 ? "" : location[0].toString())));
     }
 
-    /** Information about a request failure passed to the reporter. */
+    /**
+     * Describes an unexpected request exception passed to the reporter.
+     *
+     * @param method the incoming HTTP method
+     * @param exception the original exception
+     */
     public record Failure(String method, Exception exception) {
     }
 }

@@ -15,7 +15,12 @@ import java.util.function.Function;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Provides the HTTP request data available to route handlers. */
+/**
+ * Provides request data for the matched route. Use this servlet-backed object
+ * only during request handling. Query parameters and body fields are read
+ * separately. Form and multipart results are cached within the request, while
+ * {@link #json(Class)} consumes the body stream on each call.
+ */
 public final class Request {
     private static final int MAX_BODY_BYTES = 1024 * 1024;
     private static final int MAX_QUERY_LENGTH = 8 * 1024;
@@ -31,33 +36,65 @@ public final class Request {
         this.pathParameters = pathParameters;
     }
 
-    /** Returns the HTTP request method. */
+    /**
+     * Returns the incoming HTTP method, including HEAD when routed to a GET handler.
+     *
+     * @return the HTTP method
+     */
     public String method() {
         return servletRequest.getMethod();
     }
 
-    /** Returns the request path. */
+    /**
+     * Returns the path used for route matching.
+     *
+     * @return the servlet path info, or {@code /} when absent
+     */
     public String path() {
         return Objects.requireNonNullElse(servletRequest.getPathInfo(), "/");
     }
 
-    /** Returns the request URL. */
+    /**
+     * Returns the request URI with its original query string, if present.
+     *
+     * @return the origin-relative URI without a scheme or authority
+     */
     public String url() {
         String query = servletRequest.getQueryString();
         return query == null ? servletRequest.getRequestURI() : servletRequest.getRequestURI() + "?" + query;
     }
 
-    /** Looks up a request header by name. */
+    /**
+     * Looks up the first value of a request header.
+     *
+     * @param name the case-insensitive header name
+     * @return the value, or an empty optional if the header is absent
+     */
     public Optional<String> header(String name) {
         return Optional.ofNullable(servletRequest.getHeader(name));
     }
 
-    /** Returns the value captured by a named route parameter. */
+    /**
+     * Returns a captured segment from the matched route.
+     *
+     * @param name the parameter name declared in the route pattern
+     * @return the captured segment
+     * @throws NullPointerException if the route has no parameter with that name
+     */
     public String pathParam(String name) {
         return Objects.requireNonNull(pathParameters.get(name), () -> "Unknown path parameter: " + name);
     }
 
-    /** Parses a path parameter. A null result or a parser runtime exception produces HTTP 400. */
+    /**
+     * Converts a captured route segment.
+     *
+     * @param <T> the parsed value type
+     * @param name the parameter name declared in the route pattern
+     * @param parser the conversion function
+     * @return the non-null parsed value
+     * @throws NullPointerException if the parser is null or the parameter is unknown
+     * @throws HttpException with status 400 if the parser throws a runtime exception or returns null
+     */
     public <T> T pathParam(String name, Function<String, T> parser) {
         Objects.requireNonNull(parser, "parser");
         String value = pathParam(name);
@@ -68,23 +105,40 @@ public final class Request {
         }
     }
 
-    /** Returns a session, creating one if needed. */
+    /**
+     * Gets or creates the session for the current request.
+     *
+     * @return a wrapper for the current session
+     */
     public Session session() {
         return new Session(servletRequest.getSession());
     }
 
-    /** Issues a fresh cookie for the current session while preserving its attributes. */
+    /**
+     * Changes the identifier of the current session, preserving its data.
+     * Creates a session first if the request has none.
+     */
     public void renewSessionId() {
         servletRequest.getSession();
         servletRequest.changeSessionId();
     }
 
-    /** Looks up the session without creating one. */
+    /**
+     * Looks up the current session without creating one.
+     *
+     * @return the session if present
+     */
     public Optional<Session> existingSession() {
         return Optional.ofNullable(servletRequest.getSession(false)).map(Session::new);
     }
 
-    /** Returns UTF-8 query parameters, preserving repeated values in their original order. */
+    /**
+     * Decodes UTF-8 query parameters, preserving repeated values in their original order.
+     *
+     * @return an immutable map of names to immutable value lists
+     * @throws HttpException with status 400 for malformed input or 414 if the query exceeds
+          8192 characters or 1000 parameters
+     */
     public Map<String, List<String>> query() {
         if (query == null) {
             String raw = Objects.requireNonNullElse(servletRequest.getQueryString(), "");
@@ -96,7 +150,15 @@ public final class Request {
         return query;
     }
 
-    /** Returns body fields from a UTF-8 URL-encoded or multipart form. */
+    /**
+     * Decodes UTF-8 fields from a URL-encoded or multipart body. Multipart
+     * fields and {@link #files()} share a single parse. For URL-encoded forms,
+     * the limits are 1 MiB and 1000 parameters.
+     *
+     * @return an immutable map of form names to immutable lists in occurrence order
+     * @throws HttpException with status 400 for malformed input, 413 for a body or form limit,
+     or 415 for an unsupported media type
+     */
     public Map<String, List<String>> form() {
         if (mediaType().equalsIgnoreCase("multipart/form-data")) {
             return multipart().fields();
@@ -114,13 +176,28 @@ public final class Request {
         return form;
     }
 
-    /** Returns uploaded files from a multipart form, grouped by field name. */
+    /**
+     * Reads multipart uploads, sharing the parsed body with {@link #form()}.
+     * Multipart limits include 4 MiB for the body, 2 MiB per upload, and 128 parts.
+     *
+     * @return an immutable map of field names to immutable upload lists in occurrence order
+     * @throws HttpException with status 400 for malformed input, 413 for a multipart limit,
+     or 415 for a media type other than {@code multipart/form-data}
+     */
     public Map<String, List<UploadedFile>> files() {
         requireMediaType("multipart/form-data");
         return multipart().files();
     }
 
-    /** Decodes the JSON request body as the requested type. */
+    /**
+     * Consumes and decodes an {@code application/json} body of up to 1 MiB.
+     *
+     * @param <T> the decoded value type
+     * @param type the target class for deserialization
+     * @return the decoded non-null value
+     * @throws HttpException with status 400 for unreadable, invalid, or null JSON, 413 for a
+     body over the limit, or 415 for an unsupported media type
+     */
     public <T> T json(Class<T> type) {
         requireMediaType("application/json");
         try {

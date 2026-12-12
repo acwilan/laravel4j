@@ -18,7 +18,17 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** Runs an embedded HTTP application and manages its lifecycle. */
+/**
+ * Runs an embedded Jetty HTTP server with virtual-thread request handling.
+ * Configure routes before startup, when the server takes a dispatch snapshot.
+ * The caller owns the returned application and should close it when finished.
+ * <p>Provider-based startup registers all providers, then boots them in the
+ * same order before accepting traffic. Shutdown stops the server before closing
+ * providers in reverse order.
+ *
+ * @see ServiceProvider
+ * @see Router
+ */
 public final class Application implements AutoCloseable {
     private final Server server;
     private final ServerConnector connector;
@@ -31,34 +41,90 @@ public final class Application implements AutoCloseable {
         this.providers = providers;
     }
 
-    /** Starts the application with the supplied router. */
+    /**
+     * Starts the server with an in-memory session store and {@linkplain ErrorHandling#defaults() default error handling}.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param router the configured routes
+     * @return the running application
+     * @throws Exception if server startup fails
+     */
     public static Application start(String host, int port, Router router) throws Exception {
         return start(host, port, router, SessionStore.inMemory());
     }
 
-    /** Starts the application with the supplied router and session store. */
+    /**
+     * Starts the server with the supplied session store and default error handling.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param router the configured routes
+     * @param store the session storage configuration
+     * @return the running application
+     * @throws Exception if server startup fails
+     */
     public static Application start(String host, int port, Router router, SessionStore store) throws Exception {
         return start(host, port, router, store, ErrorHandling.defaults());
     }
 
-    /** Starts the application with the supplied error handling. */
+    /**
+     * Starts the server with the supplied session store and error handling.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param router the configured routes
+     * @param store the session storage configuration
+     * @param errors the policy for unexpected request exceptions
+     * @return the running application
+     * @throws Exception if server startup fails
+     */
     public static Application start(String host, int port, Router router, SessionStore store, ErrorHandling errors)
             throws Exception {
         return start(host, port, router, List.of(), store, errors);
     }
 
-    /** Registers every provider, then boots every provider, in list order. */
+    /**
+     * Starts the server with an in-memory session store and {@linkplain ErrorHandling#defaults() default error handling}.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param providers the providers in registration and boot order
+     * @return the running application
+     * @throws Exception if provider setup or server startup fails
+     */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers) throws Exception {
         return start(host, port, providers, SessionStore.inMemory());
     }
 
-    /** Starts the application with ordered providers and the supplied session store. */
+    /**
+     * Starts the server with the supplied session store and default error handling.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param providers the providers in registration and boot order
+     * @param store the session storage configuration
+     * @return the running application
+     * @throws Exception if provider setup or server startup fails
+     */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store)
             throws Exception {
         return start(host, port, providers, store, ErrorHandling.defaults());
     }
 
-    /** Starts the application with ordered providers, session storage and error handling. */
+    /**
+     * Starts the server with the supplied session store and error handling.
+     * If startup fails, providers whose registration began are closed in reverse
+     * order. Cleanup failures are suppressed on the original failure.
+     *
+     * @param host the address to bind
+     * @param port the port to bind, or zero to select an available port
+     * @param providers the providers in registration and boot order
+     * @param store the session storage configuration
+     * @param errors the policy for unexpected request exceptions
+     * @return the running application
+     * @throws Exception if provider setup or server startup fails
+     */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store,
                                     ErrorHandling errors) throws Exception {
         List<ServiceProvider> configured = List.copyOf(providers);
@@ -80,17 +146,31 @@ public final class Application implements AutoCloseable {
         }
     }
 
-    /** Returns the bound HTTP port. */
+    /**
+     * Returns the bound HTTP port.
+     *
+     * @return the actual port, including a port selected automatically at startup
+     */
     public int port() {
         return connector.getLocalPort();
     }
 
-    /** Waits for the server to stop. */
+    /**
+     * Waits for the server to stop.
+     *
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
     public void join() throws InterruptedException {
         server.join();
     }
 
-    /** Stops the application. */
+    /**
+     * Stops the server and closes the providers in reverse registration order.
+     * Every provider is given a chance to close even if stopping the server or
+     * closing another provider fails. Subsequent calls have no effect.
+     *
+     * @throws Exception if shutdown fails, with later failures suppressed on the first
+     */
     @Override
     public synchronized void close() throws Exception {
         if (closed) {
@@ -169,7 +249,12 @@ public final class Application implements AutoCloseable {
         return failure;
     }
 
-    /** Adapts Jetty servlet requests to Laravel4j routing. */
+    /**
+     * Adapts servlet requests to the router and writes the returned response.
+     * Each dispatch starts with an empty {@link ExecutionContext}. Expected HTTP
+     * and validation failures become responses directly, and unexpected exceptions
+     * are delegated to {@link ErrorHandling}.
+     */
     private static final class DispatchServlet extends HttpServlet {
         private final Router.Dispatch dispatcher;
 

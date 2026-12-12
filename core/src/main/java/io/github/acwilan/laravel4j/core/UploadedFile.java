@@ -2,7 +2,11 @@ package io.github.acwilan.laravel4j.core;
 
 import java.util.Optional;
 
-/** A bounded, in-memory upload. The filename and media type are supplied by the client. */
+/**
+ * An in-memory upload parsed from a multipart request. The filename and media
+ * type are client-supplied metadata. The framework retains the original
+ * content bytes and exposes copies.
+ */
 public final class UploadedFile {
     private final String filename;
     private final String contentType;
@@ -14,22 +18,38 @@ public final class UploadedFile {
         this.bytes = bytes;
     }
 
-    /** Returns the client-supplied filename. */
+    /**
+     * Returns the client-supplied filename.
+     *
+     * @return the client-supplied filename
+     */
     public String filename() {
         return filename;
     }
 
-    /** Returns the uploaded part’s content type. */
+    /**
+     * Returns the supplied content type, or an empty optional when absent.
+     *
+     * @return the supplied content type, or an empty optional when absent
+     */
     public Optional<String> contentType() {
         return Optional.ofNullable(contentType);
     }
 
-    /** Returns the upload length in bytes. */
+    /**
+     * Returns the size in bytes.
+     *
+     * @return the size in bytes
+     */
     public int size() {
         return bytes.length;
     }
 
-    /** Returns the uploaded content as bytes. */
+    /**
+     * Returns a defensive copy of the uploaded bytes.
+     *
+     * @return a defensive copy of the uploaded bytes
+     */
     public byte[] bytes() {
         return bytes.clone();
     }
