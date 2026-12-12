@@ -8,17 +8,33 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.Function;
 
-/** JDBC connection settings used by {@link Database}. */
+/**
+ * JDBC connection settings used by {@link Database}.
+ *
+ * @param jdbcUrl JDBC connection URL
+ * @param user JDBC username
+ * @param password JDBC password
+ */
 public record DatabaseSettings(String jdbcUrl, String user, String password) {
     private static final String JDBC_PREFIX = "jdbc:postgresql:";
 
-    /** Returns a description with the password redacted. */
+    /**
+     * Returns a redacted description.
+     *
+     * @return a constant description that omits all connection settings
+     */
     @Override
     public String toString() {
         return "DatabaseSettings[redacted]";
     }
 
-    /** Loads the default PostgreSQL connection settings from the environment. */
+    /**
+     * Loads PostgreSQL settings from {@code DB_URL}, {@code DB_USER}, and {@code DB_PASSWORD}.
+     *
+     * @param environment configuration source
+     * @param defaults values to use for absent variables
+     * @return the resolved PostgreSQL settings
+     */
     public static DatabaseSettings postgres(Environment environment, DatabaseSettings defaults) {
         return new DatabaseSettings(
                 environment.getOrDefault("DB_URL", defaults.jdbcUrl(), DatabaseSettings::jdbcUrl),
@@ -26,7 +42,16 @@ public record DatabaseSettings(String jdbcUrl, String user, String password) {
                 environment.getOrDefault("DB_PASSWORD", defaults.password(), Function.identity()));
     }
 
-    /** Loads a named connection from {@code DB_<NAME>_URL}, {@code DB_<NAME>_USER} and {@code DB_<NAME>_PASSWORD}. */
+    /**
+     * Loads a named connection from {@code DB_<NAME>_URL}, {@code DB_<NAME>_USER},
+     * and {@code DB_<NAME>_PASSWORD}, using an uppercase name in the variable prefix.
+     * The URL is required. Absent credentials default to empty strings.
+     *
+     * @param environment configuration source
+     * @param name lowercase ASCII name starting with a letter, followed by letters, digits, or underscores
+     * @return the resolved settings
+     * @throws IllegalArgumentException if the name is invalid
+     */
     public static DatabaseSettings named(Environment environment, String name) {
         if (!name.matches("[a-z][a-z0-9_]*")) {
             throw new IllegalArgumentException("Connection names must use lowercase ASCII letters, digits or underscores");
@@ -38,12 +63,24 @@ public record DatabaseSettings(String jdbcUrl, String user, String password) {
                 environment.getOrDefault(prefix + "_PASSWORD", "", Function.identity()));
     }
 
-    /** Infers the jOOQ dialect from the JDBC URL. */
+    /**
+     * Infers the dialect from a PostgreSQL, SQLite, MySQL, MariaDB, or SQL Server JDBC URL.
+     * SQL Server uses {@link SQLDialect#DEFAULT} with the open-source jOOQ edition.
+     *
+     * @return the inferred dialect
+     * @throws IllegalArgumentException if the URL cannot identify a supported JDBC backend
+     */
     public SQLDialect dialect() {
         return dialect(jdbcUrl);
     }
 
-    /** Reads the default connection pool size from the environment. */
+    /**
+     * Reads a positive pool size from {@code DB_POOL_SIZE}.
+     *
+     * @param environment configuration source
+     * @param defaultSize pool size if the variable is absent
+     * @return the configured or default pool size
+     */
     public static int poolSize(Environment environment, int defaultSize) {
         return environment.getOrDefault("DB_POOL_SIZE", Integer.toString(defaultSize),
                 value -> integer(value, 1, Integer.MAX_VALUE));
