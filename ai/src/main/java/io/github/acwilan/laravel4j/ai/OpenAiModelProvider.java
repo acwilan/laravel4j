@@ -24,7 +24,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Opt-in adapter for OpenAI Chat Completions Embeddings, and Images. */
+/**
+ * An opt-in adapter for OpenAI Chat Completions, Embeddings, and Images.
+ * The application supplies credentials and selects a model for each request.
+ * HTTP status and JSON decoding errors omit the provider response body.
+ *
+ * @see ModelProvider
+ */
 public final class OpenAiModelProvider implements ModelProvider {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -36,7 +42,12 @@ public final class OpenAiModelProvider implements ModelProvider {
     private final URI baseUri;
     private final String apiKey;
 
-    /** Creates the adapter with an OpenAI API credential. */
+    /**
+     * Creates an adapter for the OpenAI API. Supply the key from application configuration.
+     *
+     * @param apiKey nonblank API key sent as a bearer credential
+     * @throws IllegalArgumentException if the key is null or blank
+     */
     public OpenAiModelProvider(String apiKey) {
         this(URI.create("https://api.openai.com/v1/"), apiKey);
     }
@@ -55,7 +66,13 @@ public final class OpenAiModelProvider implements ModelProvider {
         return CAPABILITIES;
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Tool definitions and output schemas must contain JSON objects. Structured answers
+     * are checked for JSON syntax and returned as text. A refusal, content filter, or
+     * exhausted output limit is reported as an {@link IOException}.
+     */
     @Override
     public Generation generate(GenerationRequest request) throws IOException, InterruptedException {
         JsonNode choice = firstChoice(postJson("chat/completions", chatBody(request)));
@@ -80,7 +97,12 @@ public final class OpenAiModelProvider implements ModelProvider {
         return new Generation(answer, calls);
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The stream reads text deltas from server-sent events. A stream that ends
+     * before its completion marker fails with an {@link IOException} when read.
+     */
     @Override
     public TextStream stream(GenerationRequest request) throws IOException, InterruptedException {
         if (request.schema() != null || !request.tools().isEmpty()) {
@@ -97,7 +119,12 @@ public final class OpenAiModelProvider implements ModelProvider {
         return new OpenAiTextStream(response.body());
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException if the model is null or blank or the input list is empty
+     * @throws NullPointerException if the input list or an element is null
+     */
     @Override
     public List<List<Double>> embed(String model, List<String> inputs) throws IOException, InterruptedException {
         inputs = List.copyOf(inputs);
@@ -132,7 +159,11 @@ public final class OpenAiModelProvider implements ModelProvider {
         return List.copyOf(vectors);
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Requests one PNG image and verifies that the response contains nonempty Base64-decoded data.
+     */
     @Override
     public GeneratedImage generateImage(ImageRequest request) throws IOException, InterruptedException {
         ObjectNode body = JSON.createObjectNode().put("model", request.model())

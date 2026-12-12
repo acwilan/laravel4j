@@ -13,7 +13,18 @@ import java.util.Objects;
 
 import static io.github.acwilan.laravel4j.ai.ModelProvider.*;
 
-/** Runs a conversation turn with only the tools explicitly registered for this agent. */
+/**
+ * Runs a model turn with the tools explicitly registered for this agent. Reuse a {@link Conversation}
+ * across turns to send the accumulated history to the model.
+ *
+ * {@snippet :
+ * var provider = new FakeModelProvider();
+ * provider.enqueueGeneration(new ModelProvider.Generation("Hello!", List.of()));
+ * var agent = new Agent(provider, "test-model", List.of(), 1);
+ * var conversation = new Conversation();
+ * var turn = agent.run(conversation, new ModelProvider.UserMessage("Say hello"));
+ * }
+ */
 public final class Agent {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -24,7 +35,17 @@ public final class Agent {
     private final List<Tool> definitions;
     private final int maxSteps;
 
-    /** Configures an agent with a model identifier, registered tools and a per-turn step limit. */
+    /**
+     * Creates an agent and snapshots its tool registrations in registration order.
+     *
+     * @param provider backend used to generate responses
+     * @param model nonblank model identifier understood by the provider
+     * @param tools tools available to the model, or an empty list
+     * @param maxSteps maximum provider calls per turn, including the initial request
+     * @throws IllegalArgumentException if the model is blank, the limit is below one,
+     *         or a tool name is blank or duplicated
+     * @throws NullPointerException if the provider, model, tool list, or a tool is null
+     */
     public Agent(ModelProvider provider, String model, List<RegisteredTool<?>> tools, int maxSteps) {
         this.provider = Objects.requireNonNull(provider, "provider");
         this.model = Objects.requireNonNull(model, "model");
@@ -43,7 +64,20 @@ public final class Agent {
         this.maxSteps = maxSteps;
     }
 
-    /** Runs a turn and updates the supplied conversation history. */
+    /**
+     * Runs a turn and saves completed message batches to the conversation. Turns on the same conversation
+     * are serialized. Each batch with tool calls includes a result for every call. Unknown tools, invalid
+     * arguments, and handler failures become error results. Tool calls on the final step are recorded as
+     * failures without running handlers. A provider failure leaves previously saved batches available.
+     *
+     * @param conversation application-owned history to read and update
+     * @param prompt user message that starts the turn
+     * @return completion text or a diagnostic for the step limit or provider failure
+     * @throws InterruptedException if generation or a tool handler is interrupted. A handler interruption
+     *         records interrupted results for that call and remaining calls in the batch before propagating
+     * @throws IllegalStateException if a callback attempts a nested turn on the same conversation
+     * @throws NullPointerException if the conversation or prompt is null
+     */
     public Turn run(Conversation conversation, UserMessage prompt) throws InterruptedException {
         Objects.requireNonNull(prompt, "prompt");
         synchronized (conversation) {
@@ -56,19 +90,43 @@ public final class Agent {
         }
     }
 
-    /** A tool definition paired with its application handler. */
+    /**
+     * A tool definition paired with the application code that executes it.
+     *
+     * @param <R> handler result type
+     * @param definition tool metadata and argument schema sent to the model
+     * @param handler application callback invoked for a matching call
+     */
     public record RegisteredTool<R>(Tool definition, ToolHandler<R> handler) {
-        /** Validates the tool definition and handler. */
+        /**
+         * Creates a tool registration.
+         *
+         * @param definition tool metadata and argument schema sent to the model
+         * @param handler application callback invoked for a matching call
+         * @throws NullPointerException if either argument is null
+         */
         public RegisteredTool {
             Objects.requireNonNull(definition, "definition");
             Objects.requireNonNull(handler, "handler");
         }
     }
 
-    /** Executes a tool with decoded arguments. */
+    /**
+     * Executes an application tool with a decoded JSON object. Validate argument fields and enforce any
+     * application rules inside the handler. The agent checks that the arguments decode to a JSON object.
+     *
+     * @param <R> result type serializable as JSON
+     */
     @FunctionalInterface
     public interface ToolHandler<R> {
-        /** Returns the result of executing the tool. */
+        /**
+         * Executes the tool.
+         *
+         * @param arguments decoded JSON object supplied by the model
+         * @return value to serialize into the tool result
+         * @throws InterruptedException to interrupt the turn
+         * @throws Exception if the tool fails. Other exceptions become an error result for the model
+         */
         R execute(JsonNode arguments) throws Exception;
     }
 
@@ -82,7 +140,12 @@ public final class Agent {
         PROVIDER_FAILED
     }
 
-    /** An agent turn outcome and any returned text. */
+    /**
+     * The outcome of an agent turn.
+     *
+     * @param status reason the turn ended
+     * @param text assistant text on completion, or a diagnostic for other outcomes
+     */
     public record Turn(Status status, String text) {}
 
     private Turn runTurn(Conversation conversation, UserMessage prompt) throws InterruptedException {

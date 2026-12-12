@@ -7,7 +7,14 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Scripts one response per operation in FIFO order and records calls for assertions. */
+/**
+ * An in-memory provider for credential-free tests. Each operation consumes one response from its
+ * own FIFO queue and records the request for assertions. An empty queue raises
+ * {@link IllegalStateException} after recording the request. Start with a new fake for each
+ * independent test.
+ *
+ * @see Agent
+ */
 public final class FakeModelProvider implements ModelProvider {
     private final Queue<Generation> generations = new ConcurrentLinkedQueue<>();
     private final Queue<List<String>> streams = new ConcurrentLinkedQueue<>();
@@ -18,42 +25,78 @@ public final class FakeModelProvider implements ModelProvider {
     private final Queue<GenerationRequest> streamRequests = new ConcurrentLinkedQueue<>();
     private final Queue<EmbeddingRequest> embeddingRequests = new ConcurrentLinkedQueue<>();
 
-    /** Queues the next generation response. */
+    /**
+     * Appends a response to the generation queue.
+     *
+     * @param response assistant text and any scripted tool calls
+     * @throws NullPointerException if the response is null
+     */
     public void enqueueGeneration(Generation response) {
         generations.add(response);
     }
 
-    /** Queues chunks for the next streaming response. */
+    /**
+     * Appends a snapshot of the chunks for one streaming request.
+     *
+     * @param chunks text chunks in read order
+     * @throws NullPointerException if the list or an element is null
+     */
     public void enqueueStream(List<String> chunks) {
         streams.add(List.copyOf(chunks));
     }
 
-    /** Queues the vectors for the next embedding response. */
+    /**
+     * Appends a snapshot of the vectors for one embedding request.
+     *
+     * @param vectors scripted vectors in input order
+     * @throws NullPointerException if the list, a vector, or a component is null
+     */
     public void enqueueEmbeddings(List<List<Double>> vectors) {
         embeddings.add(vectors.stream().map(List::copyOf).toList());
     }
 
-    /** Queues the next image response. */
+    /**
+     * Appends a response to the image queue.
+     *
+     * @param image scripted image response
+     * @throws NullPointerException if the image is null
+     */
     public void enqueueImage(GeneratedImage image) {
         images.add(image);
     }
 
-    /** Returns the recorded image requests. */
+    /**
+     * Takes a snapshot of the recorded image requests.
+     *
+     * @return immutable snapshot in recording order
+     */
     public List<ImageRequest> imageRequests() {
         return List.copyOf(imageRequests);
     }
 
-    /** Returns the recorded generation requests. */
+    /**
+     * Takes a snapshot of the recorded generation requests.
+     *
+     * @return immutable snapshot in recording order
+     */
     public List<GenerationRequest> generationRequests() {
         return List.copyOf(generationRequests);
     }
 
-    /** Returns the recorded streaming requests. */
+    /**
+     * Takes a snapshot of the recorded streaming requests.
+     *
+     * @return immutable snapshot in recording order
+     */
     public List<GenerationRequest> streamRequests() {
         return List.copyOf(streamRequests);
     }
 
-    /** Returns the recorded embedding requests. */
+    /**
+     * Takes a snapshot of the recorded embedding requests.
+     *
+     * @return immutable snapshot in recording order
+     */
     public List<EmbeddingRequest> embeddingRequests() {
         return List.copyOf(embeddingRequests);
     }
@@ -64,14 +107,22 @@ public final class FakeModelProvider implements ModelProvider {
         return Set.copyOf(EnumSet.allOf(Capability.class));
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalStateException if the generation queue is empty
+     */
     @Override
     public Generation generate(GenerationRequest request) {
         generationRequests.add(request);
         return take(generations, "generation");
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalStateException if the stream queue is empty
+     */
     @Override
     public TextStream stream(GenerationRequest request) {
         if (request.schema() != null || !request.tools().isEmpty()) {
@@ -94,23 +145,42 @@ public final class FakeModelProvider implements ModelProvider {
         };
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalStateException if the embedding queue is empty
+     */
     @Override
     public List<List<Double>> embed(String model, List<String> inputs) {
         embeddingRequests.add(new EmbeddingRequest(model, inputs));
         return take(embeddings, "embeddings");
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalStateException if the image queue is empty
+     */
     @Override
     public GeneratedImage generateImage(ImageRequest request) {
         imageRequests.add(request);
         return take(images, "image");
     }
 
-    /** A recorded embedding call and its inputs. */
+    /**
+     * A recorded embedding call with an immutable copy of its inputs.
+     *
+     * @param model model identifier supplied to the fake
+     * @param inputs ordered input strings
+     */
     public record EmbeddingRequest(String model, List<String> inputs) {
-        /** Makes an immutable copy of the embedding inputs. */
+        /**
+         * Records a model identifier and copies its input strings.
+         *
+         * @param model model identifier supplied to the fake
+         * @param inputs ordered input strings
+         * @throws NullPointerException if the input list or an element is null
+         */
         public EmbeddingRequest {
             inputs = List.copyOf(inputs);
         }
