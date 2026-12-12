@@ -14,11 +14,23 @@ import java.util.concurrent.TimeoutException;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
-/** Runs independent application tasks on virtual threads. */
+/** Runs independent application tasks on virtual threads using a separate executor for each batch. */
 public final class Concurrency {
     /**
-     * Returns results in submission order within a single batch timeout.
-     * A failure, timeout or caller interruption interrupts unfinished tasks.
+     * Runs tasks with the calling thread's {@linkplain ExecutionContext#current() execution context}.
+     * A failure, timeout or caller interruption requests interruption of unfinished tasks.
+     * This method may return before tasks that ignore interruption have stopped.
+     *
+     * @param <T> the task result type
+     * @param tasks the tasks to execute
+     * @param parallelism the maximum number of tasks in flight
+     * @param timeout the time budget for the entire batch
+     * @return an unmodifiable list of results in input order, including any null results
+     * @throws IllegalArgumentException if parallelism or timeout is nonpositive
+     * @throws ArithmeticException if the timeout overflows nanoseconds
+     * @throws ExecutionException if a task fails
+     * @throws InterruptedException if the caller is interrupted while running the batch
+     * @throws TimeoutException if the batch exceeds its time budget
      */
     public static <T> List<T> run(List<? extends Callable<? extends T>> tasks, int parallelism, Duration timeout)
             throws InterruptedException, ExecutionException, TimeoutException {

@@ -18,7 +18,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Registers scheduled actions and coordinates recurring execution. */
+/**
+ * Registers named actions evaluated against the current minute in each action's time zone.
+ * Complete registration before starting execution. Use
+ * {@link io.github.acwilan.laravel4j.core.Application Application} to manage a recurring
+ * worker or invoke {@link #runDue(CacheStore)} directly.
+ */
 public final class Scheduler {
     private static final Duration CLAIM_WINDOW = Duration.ofMinutes(5);
 
@@ -26,28 +31,65 @@ public final class Scheduler {
     private final CronParser parser = new CronParser(CronDefinitionBuilder.instanceDefinitionFor(CronType.UNIX));
     private final Map<String, Entry> entries = new LinkedHashMap<>();
 
-    /** Creates a scheduler with a time zone, cache store and failure callback. */
+    /**
+     * Creates an empty scheduler.
+     *
+     * @param clock the clock used to determine the current minute
+     */
     public Scheduler(Clock clock) {
         this.clock = Objects.requireNonNull(clock);
     }
 
-    /** Registers an action using a cron expression. */
+    /**
+     * Registers an action that is eligible on every evaluation of a matching minute.
+     *
+     * @param name the unique, nonblank schedule name
+     * @param expression the five-field Unix cron expression
+     * @param zone the time zone in which to match the expression
+     * @param action the work to run
+     * @throws IllegalArgumentException if the name or expression is invalid, or the name is already registered
+     */
     public void cron(String name, String expression, ZoneId zone, Action action) {
         register(name, expression, zone, null, action);
     }
 
-    /** Claims each due minute once and skips it if the previous run still holds its lease. */
+    /**
+     * Registers an action whose due minute is claimed through a cache before attempting
+     * to acquire a named lease. A busy lease skips the claimed occurrence. Use the same
+     * cache namespace and schedule name across workers. When the lease expires, a later
+     * occurrence may run while the earlier action is still active.
+     *
+     * @param name the unique, nonblank schedule name
+     * @param expression the five-field Unix cron expression
+     * @param zone the time zone in which to match the expression
+     * @param lease the maximum lease lifetime before another worker may acquire it
+     * @param action the work to run
+     * @throws IllegalArgumentException if the name, expression, or lease is invalid, or the name is already registered
+     */
     public void withoutOverlapping(String name, String expression, ZoneId zone, Duration lease, Action action) {
         CacheStore.ttlMillis(lease);
         register(name, expression, zone, lease, action);
     }
 
-    /** Reports whether the scheduler needs a cache shared by its workers. */
+    /**
+     * Reports whether any registered action needs a cache for claims and leases.
+     *
+     * @return whether a non-overlapping schedule is registered
+     */
     public boolean requiresSharedCache() {
         return entries.values().stream().anyMatch(entry -> entry.lease() != null);
     }
 
-    /** Evaluates the current minute once and runs due actions in registration order. */
+    /**
+     * Evaluates the current minute and runs due actions synchronously in registration order.
+     * A civil minute repeated when clocks move backward can match at both instants.
+     * Failures are collected and evaluation continues unless interrupted.
+     *
+     * @param cache the claim and lease store, which may be null when no protected schedules are registered
+     * @return an immutable list of failures in evaluation order
+     * @throws InterruptedException if a scheduled action throws an interruption
+     * @throws NullPointerException if a protected schedule is registered and the cache is null
+     */
     public List<Failure> runDue(CacheStore cache) throws InterruptedException {
         if (requiresSharedCache()) {
             Objects.requireNonNull(cache, "Protected schedules require a cache store.");
@@ -73,11 +115,20 @@ public final class Scheduler {
     /** An action invoked when a schedule is due. */
     @FunctionalInterface
     public interface Action {
-        /** Executes the scheduled work. */
+        /**
+         * Executes the scheduled work.
+         *
+         * @throws Exception if execution fails
+         */
         void run() throws Exception;
     }
 
-    /** A scheduled action and its reported exception. */
+    /**
+     * A failure encountered while evaluating or running a schedule.
+     *
+     * @param name the registered schedule name
+     * @param cause the exception that was reported
+     */
     public record Failure(String name, Exception cause) {}
 
     private void register(String name, String expression, ZoneId zone, Duration lease, Action action) {

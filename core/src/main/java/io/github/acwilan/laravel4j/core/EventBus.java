@@ -5,11 +5,21 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** An application-owned dispatcher for explicitly registered listeners. */
+/**
+ * An application-owned dispatcher for explicitly registered listeners.
+ * The registry supports concurrent registration and dispatch. Concurrent dispatches can
+ * invoke the same listener simultaneously, so listeners that share state must protect it.
+ */
 public final class EventBus {
     private final ConcurrentHashMap<Class<?>, List<Listener<Object>>> listeners = new ConcurrentHashMap<>();
 
-    /** Registers a listener for events with exactly this runtime class. */
+    /**
+     * Registers a listener for events with exactly this runtime class.
+     *
+     * @param <E> the event type
+     * @param eventType the concrete runtime class to match
+     * @param listener the callback to append to the registration order
+     */
     public <E> void listen(Class<E> eventType, Listener<? super E> listener) {
         Objects.requireNonNull(eventType, "eventType");
         Objects.requireNonNull(listener, "listener");
@@ -17,7 +27,13 @@ public final class EventBus {
                 .add(event -> listener.handle(eventType.cast(event)));
     }
 
-    /** Runs listeners on the calling thread in registration order and propagates the first failure. */
+    /**
+     * Runs listeners on the calling thread in registration order under the caller's execution context.
+     * A listener failure stops dispatch before subsequent listeners are invoked.
+     *
+     * @param event the event to deliver
+     * @throws Exception if a listener throws an exception
+     */
     public void dispatch(Object event) throws Exception {
         Objects.requireNonNull(event, "event");
         for (var listener : listeners.getOrDefault(event.getClass(), List.of())) {
@@ -25,10 +41,19 @@ public final class EventBus {
         }
     }
 
-    /** Consumes events dispatched by the event bus. */
+    /**
+     * Consumes events dispatched by the event bus.
+     *
+     * @param <E> the accepted event type
+     */
     @FunctionalInterface
     public interface Listener<E> {
-        /** Processes the dispatched event. */
+        /**
+         * Processes the dispatched event.
+         *
+         * @param event the dispatched event
+         * @throws Exception if processing fails
+         */
         void handle(E event) throws Exception;
     }
 }

@@ -8,11 +8,22 @@ import java.util.concurrent.TimeoutException;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
-/** Runs external programs with explicit arguments. */
+/** Runs external programs with explicit arguments passed directly to {@link ProcessBuilder}. */
 public final class Processes {
     /**
      * Runs a child with closed stdin and captures its stdout and stderr as UTF-8.
-     * A timeout or interruption terminates and reaps the direct child.
+     * The runner owns the temporary capture files and deletes them before returning.
+     * A timeout or interruption terminates and reaps the direct child. Descendant
+     * processes can outlive it.
+     *
+     * @param command the executable followed by its literal arguments
+     * @param timeout how long to wait for the child after starting it and closing stdin
+     * @return the exit code and captured output, including for a nonzero exit
+     * @throws IllegalArgumentException if the executable is missing or blank, or the timeout is nonpositive
+     * @throws ArithmeticException if the timeout overflows nanoseconds
+     * @throws IOException if process startup, stream setup, or capture file operations fail
+     * @throws InterruptedException if the caller is interrupted before starting or while waiting for the child
+     * @throws TimeoutException if the child does not exit within the allotted time
      */
     public static Result run(List<String> command, Duration timeout)
             throws IOException, InterruptedException, TimeoutException {
@@ -61,9 +72,19 @@ public final class Processes {
         }
     }
 
-    /** The exit status and captured output of a process. */
+    /**
+     * The exit status and captured output of a process.
+     *
+     * @param exitCode the child process exit code
+     * @param stdout the captured standard output decoded as UTF-8
+     * @param stderr the captured standard error decoded as UTF-8
+     */
     public record Result(int exitCode, String stdout, String stderr) {
-        /** Reports whether the process exited with code zero. */
+        /**
+         * Reports whether the process exited with code zero.
+         *
+         * @return whether the exit code is zero
+         */
         public boolean successful() {
             return exitCode == 0;
         }

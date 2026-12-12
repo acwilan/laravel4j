@@ -19,7 +19,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** Sends outbound HTTP requests with configurable deadlines and retries. */
+/**
+ * Sends outbound HTTP requests with configurable per-attempt deadlines and retries.
+ * Requests resolve relative targets against a fixed base URI. The built-in transport
+ * uses no redirects and buffers the full response body. Close a real client when
+ * finished to release its transport resources. Concurrent calls through a fake
+ * require a thread-safe {@link Exchange}.
+ */
 public final class OutboundHttpClient implements AutoCloseable {
     private final URI baseUri;
     private final Duration timeout;
@@ -39,39 +45,93 @@ public final class OutboundHttpClient implements AutoCloseable {
         this.closeTransport = closeTransport;
     }
 
-    /** Creates a builder for an outbound client. */
+    /**
+     * Creates a builder with a 10-second connection timeout, a 30-second request timeout, and one attempt.
+     *
+     * @param baseUri the absolute HTTP(S) base URI, treated as a directory
+     * @return a builder for the base URI
+     * @throws IllegalArgumentException if the URI is invalid or contains user info, a query, or a fragment
+     */
     public static Builder builder(URI baseUri) {
         return new Builder(baseUri);
     }
 
-    /** Sends a GET request. */
+    /**
+     * Sends a GET request using the configured retry policy.
+     *
+     * @param target the relative URI reference to resolve against the base URI
+     * @return the response, including HTTP error statuses
+     * @throws IllegalArgumentException if the target is invalid
+     * @throws IOException if the exchange fails with an I/O error
+     * @throws InterruptedException if the caller is interrupted during the exchange or retry delay
+     */
     public Response get(String target) throws IOException, InterruptedException {
         return send(Method.GET, target);
     }
 
-    /** Sends an HTTP request with a byte-array body. */
+    /**
+     * Sends a bodyless request. Only idempotent methods are eligible for retries.
+     *
+     * @param method the request method
+     * @param target the relative URI reference to resolve against the base URI
+     * @return the response, including HTTP error statuses
+     * @throws IllegalArgumentException if the target is invalid
+     * @throws IOException if the exchange fails with an I/O error
+     * @throws InterruptedException if the caller is interrupted during the exchange or retry delay
+     */
     public Response send(Method method, String target) throws IOException, InterruptedException {
         return send(method, target, RetryMode.IDEMPOTENT_ONLY);
     }
 
-    /** Sends an HTTP request with headers and a byte-array body. */
+    /**
+     * Sends a bodyless request with explicit retry eligibility.
+     *
+     * @param method the request method
+     * @param target the relative URI reference to resolve against the base URI
+     * @param retryMode which methods may be replayed
+     * @return the response, including HTTP error statuses
+     * @throws IllegalArgumentException if the target is invalid
+     * @throws IOException if the exchange fails with an I/O error
+     * @throws InterruptedException if the caller is interrupted during the exchange or retry delay
+     */
     public Response send(Method method, String target, RetryMode retryMode) throws IOException, InterruptedException {
         return send(method, target, HttpRequest.BodyPublishers.noBody(), false, retryMode);
     }
 
-    /** Sends an HTTP request with a JSON body. */
+    /**
+     * Sends a JSON request. Only idempotent methods are eligible for retries.
+     *
+     * @param method the request method
+     * @param target the relative URI reference to resolve against the base URI
+     * @param value the value to encode as JSON
+     * @return the response, including HTTP error statuses
+     * @throws IllegalArgumentException if the target is invalid or the value cannot be serialized
+     * @throws IOException if the exchange fails with an I/O error
+     * @throws InterruptedException if the caller is interrupted during the exchange or retry delay
+     */
     public Response sendJson(Method method, String target, Object value) throws IOException, InterruptedException {
         return sendJson(method, target, value, RetryMode.IDEMPOTENT_ONLY);
     }
 
-    /** Sends an HTTP request with headers and a JSON body. */
+    /**
+     * Sends a UTF-8 JSON request with explicit retry eligibility and an application/json content type.
+     *
+     * @param method the request method
+     * @param target the relative URI reference to resolve against the base URI
+     * @param value the value to encode as JSON
+     * @param retryMode which methods may be replayed
+     * @return the response, including HTTP error statuses
+     * @throws IllegalArgumentException if the target is invalid or the value cannot be serialized
+     * @throws IOException if the exchange fails with an I/O error
+     * @throws InterruptedException if the caller is interrupted during the exchange or retry delay
+     */
     public Response sendJson(Method method, String target, Object value, RetryMode retryMode)
             throws IOException, InterruptedException {
         var body = HttpRequest.BodyPublishers.ofString(Json.write(value));
         return send(method, target, body, true, retryMode);
     }
 
-    /** Closes the outbound client. */
+    /** Closes the owned HTTP transport. A fake client leaves its supplied exchange untouched. */
     @Override
     public void close() {
         closeTransport.run();
@@ -176,14 +236,21 @@ public final class OutboundHttpClient implements AutoCloseable {
         ALLOW_NON_IDEMPOTENT
     }
 
-    /** Executes a single outbound request. */
+    /** Executes one attempt. A substitute supplied through {@link Builder#fake(Exchange)} is responsible for enforcing any deadline. */
     @FunctionalInterface
     public interface Exchange {
-        /** Sends the request and returns its HTTP response. */
+        /**
+         * Executes one request, returning HTTP errors as responses.
+         *
+         * @param request the fully configured request for this attempt
+         * @return the HTTP response
+         * @throws IOException if the exchange fails with an I/O error
+         * @throws InterruptedException if the exchange is interrupted
+         */
         Response send(HttpRequest request) throws IOException, InterruptedException;
     }
 
-    /** Configures and constructs an outbound client. */
+    /** Configures and constructs an outbound client. Builders are mutable and intended for use by one thread at a time. */
     public static final class Builder {
         private final URI baseUri;
         private final Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -200,26 +267,55 @@ public final class OutboundHttpClient implements AutoCloseable {
             this.baseUri = baseUri.getRawPath().endsWith("/") ? baseUri : URI.create(baseUri + "/");
         }
 
-        /** Sets a default request header. */
+        /**
+         * Sets a default request header, replacing any previous value for the name case-insensitively.
+         *
+         * @param name the header name
+         * @param value the header value
+         * @return this builder
+         * @throws IllegalArgumentException if the header is invalid or restricted by the JDK
+         */
         public Builder header(String name, String value) {
             HttpRequest.newBuilder(baseUri).setHeader(name, value);
             headers.put(name, value);
             return this;
         }
 
-        /** Sets the connection-establishment timeout. */
+        /**
+         * Sets the timeout for establishing new connections.
+         *
+         * @param value the positive connection timeout
+         * @return this builder
+         * @throws IllegalArgumentException if the timeout is nonpositive
+         */
         public Builder connectTimeout(Duration value) {
             connectTimeout = positive(value);
             return this;
         }
 
-        /** Sets the request timeout. */
+        /**
+         * Sets the timeout for each attempt, including reading the response body with the real transport.
+         *
+         * @param value the positive per-attempt timeout
+         * @return this builder
+         * @throws IllegalArgumentException if the timeout is nonpositive
+         */
         public Builder timeout(Duration value) {
             timeout = positive(value);
             return this;
         }
 
-        /** Configures retry behavior. */
+        /**
+         * Configures retries for eligible requests. Connection failures reported as
+         * {@link ConnectException}, {@link HttpTimeoutException timeouts}, and HTTP 502,
+         * 503, or 504 responses without a {@code Retry-After} header can be retried.
+         * Each attempt receives its own timeout.
+         *
+         * @param attempts the maximum attempts, including the first
+         * @param delay the fixed delay between attempts
+         * @return this builder
+         * @throws IllegalArgumentException if attempts is less than one or the delay is negative
+         */
         public Builder retry(int attempts, Duration delay) {
             if (attempts < 1 || delay.isNegative()) {
                 throw new IllegalArgumentException("Retry requires at least one attempt and a nonnegative delay");
@@ -229,74 +325,134 @@ public final class OutboundHttpClient implements AutoCloseable {
             return this;
         }
 
-        /** Creates the configured HTTP client. */
+        /**
+         * Creates a client with a new owned JDK HTTP transport.
+         *
+         * @return the configured client, which the caller should close when finished
+         */
         public OutboundHttpClient build() {
             var client = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
             long timeoutNanos = TimeUnit.NANOSECONDS.convert(timeout);
             return new OutboundHttpClient(this, request -> exchange(client, request, timeoutNanos), client::close);
         }
 
-        /** Creates a client backed by a supplied request exchange. */
+        /**
+         * Creates a client that bypasses the JDK transport and retains the configured retry policy.
+         * Closing the client does not close the exchange.
+         *
+         * @param substitute the exchange to invoke for each attempt
+         * @return the configured fake client
+         */
         public OutboundHttpClient fake(Exchange substitute) {
             return new OutboundHttpClient(this, Objects.requireNonNull(substitute), () -> {});
         }
     }
 
-    /** The status, headers and body of an outbound HTTP response. */
+    /** An immutable outbound response with a status, headers, and defensively copied body bytes. */
     public static final class Response {
         private final int status;
         private final HttpHeaders headers;
         private final byte[] body;
 
-        /** Creates a response from status, headers and bytes. */
+        /**
+         * Creates a response and copies its body bytes.
+         *
+         * @param status the HTTP status code
+         * @param headers the response headers
+         * @param body the bytes to copy
+         */
         public Response(int status, HttpHeaders headers, byte[] body) {
             this.status = status;
             this.headers = Objects.requireNonNull(headers);
             this.body = body.clone();
         }
 
-        /** Creates a response with a JSON-encoded body. */
+        /**
+         * Creates a response with a UTF-8 JSON body and an application/json content type.
+         *
+         * @param status the HTTP status code
+         * @param value the value to serialize
+         * @return the JSON response
+         * @throws IllegalArgumentException if serialization fails
+         */
         public static Response json(int status, Object value) {
             var headers = HttpHeaders.of(Map.of("Content-Type", List.of("application/json")), (k, v) -> true);
             return new Response(status, headers, Json.write(value).getBytes(StandardCharsets.UTF_8));
         }
 
-        /** Returns the HTTP response status. */
+        /**
+         * Returns the HTTP status.
+         *
+         * @return the status code
+         */
         public int status() {
             return status;
         }
 
-        /** Returns the response headers. */
+        /**
+         * Returns the response headers.
+         *
+         * @return the immutable headers
+         */
         public HttpHeaders headers() {
             return headers;
         }
 
-        /** Looks up the response header by name. */
+        /**
+         * Looks up a header case-insensitively.
+         *
+         * @param name the header name
+         * @return the first value, or empty if absent
+         */
         public Optional<String> header(String name) {
             return headers.firstValue(name);
         }
 
-        /** Returns the response body as bytes. */
+        /**
+         * Copies the response body.
+         *
+         * @return a new byte array containing the body
+         */
         public byte[] bytes() {
             return body.clone();
         }
 
-        /** Decodes the response body as text. */
+        /**
+         * Decodes the response body.
+         *
+         * @return the body as UTF-8 text
+         */
         public String body() {
             return new String(body, StandardCharsets.UTF_8);
         }
 
-        /** Decodes the response body as the requested JSON type. */
+        /**
+         * Decodes the response body as JSON regardless of status.
+         *
+         * @param <T> the decoded type
+         * @param type the class to deserialize into
+         * @return the decoded body
+         * @throws IOException if the body cannot be read as the requested type
+         */
         public <T> T json(Class<T> type) throws IOException {
             return Json.read(body, type);
         }
 
-        /** Reports whether the status is in the 2xx range. */
+        /**
+         * Checks the status code.
+         *
+         * @return whether the status is in the 2xx range
+         */
         public boolean successful() {
             return status >= 200 && status < 300;
         }
 
-        /** Throws a status exception for a non-successful response. */
+        /**
+         * Checks for a client or server HTTP error.
+         *
+         * @return this response if the status is outside the 4xx and 5xx ranges
+         * @throws StatusException if the status is in the 4xx or 5xx range
+         */
         public Response throwIfFailed() throws StatusException {
             if (status >= 400 && status < 600) {
                 throw new StatusException(this);
@@ -305,7 +461,7 @@ public final class OutboundHttpClient implements AutoCloseable {
         }
     }
 
-    /** A failure caused by a non-successful HTTP status. */
+    /** A failure reported by {@link Response#throwIfFailed()} for a 4xx or 5xx response. */
     public static final class StatusException extends IOException {
         private final Response response;
 
@@ -314,7 +470,11 @@ public final class OutboundHttpClient implements AutoCloseable {
             this.response = response;
         }
 
-        /** Returns the response that caused the failure. */
+        /**
+         * Retrieves the response associated with the exception.
+         *
+         * @return the original HTTP response
+         */
         public Response response() {
             return response;
         }

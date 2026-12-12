@@ -62,11 +62,28 @@ public interface JsonResource<T, D> {
     }
 }
 
-/** The JSON envelope for resource data. */
+/**
+ * The JSON envelope for resource data.
+ *
+ * @param <D> the data type
+ * @param data the mapped value or collection
+ */
 record ResourceData<D>(D data) {}
 
-/** A resource collection with pagination metadata. */
+/**
+ * A resource collection with pagination metadata.
+ *
+ * @param <D> the DTO type
+ * @param data the mapped values in input order
+ * @param meta the pagination metadata
+ */
 record ResourcePage<D>(List<D> data, ResourcePageMeta meta) {}
 
-/** Metadata describing the current resource page. */
+/**
+ * Metadata describing the current resource page.
+ *
+ * @param page the one-based page number
+ * @param perPage the requested page size
+ * @param hasNext whether another page is available
+ */
 record ResourcePageMeta(int page, int perPage, boolean hasNext) {}
