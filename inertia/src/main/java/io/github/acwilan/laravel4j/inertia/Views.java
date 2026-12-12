@@ -15,11 +15,20 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Renders server-side HTML templates. */
+/**
+ * Renders UTF-8 FreeMarker templates as HTML with automatic escaping.
+ * Use this for routes that render standalone HTML with a template and model.
+ * For Inertia page responses, use {@link Inertia}.
+ */
 public final class Views {
     private final Configuration templates;
 
-    /** Loads templates from the given classpath resource root. */
+    /**
+     * Configures a renderer for templates under the given classpath root.
+     *
+     * @param resources the class loader that provides the templates
+     * @param templateRoot the classpath directory containing the templates
+     */
     public Views(ClassLoader resources, String templateRoot) {
         templates = new Configuration(Configuration.VERSION_2_3_35);
         templates.setTemplateLoader(new ClassTemplateLoader(resources, templateRoot));
@@ -32,7 +41,14 @@ public final class Views {
         templates.setWrapUncheckedExceptions(true);
     }
 
-    /** Loads templates with access to Vite asset URLs. */
+    /**
+     * Configures a renderer with a {@code viteAsset(source)} function available in
+     * templates. The function resolves one manifest key using {@link ViteAssets#url(String)}.
+     *
+     * @param resources the class loader that provides the templates
+     * @param templateRoot the classpath directory containing the templates
+     * @param assets the loaded Vite manifest used to resolve asset URLs
+     */
     public Views(ClassLoader resources, String templateRoot, ViteAssets assets) {
         this(resources, templateRoot);
         templates.setSharedVariable("viteAsset", (TemplateMethodModelEx) arguments -> {
@@ -47,7 +63,16 @@ public final class Views {
         });
     }
 
-    /** Renders the given template with its model as an HTML response. */
+    /**
+     * Renders the named template with its model as a 200 HTML response with
+     * {@code X-Content-Type-Options: nosniff}.
+     *
+     * @param template the template name relative to the configured root
+     * @param model the values exposed to the template by name
+     * @return the rendered HTML response
+     * @throws IOException if the template cannot be loaded or read
+     * @throws TemplateException if processing the template fails
+     */
     public Response render(String template, Map<String, ?> model) throws IOException, TemplateException {
         var html = new StringWriter();
         templates.getTemplate(template).process(model, html);

@@ -16,7 +16,15 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Resolves Vite asset URLs and serves packaged build output. */
+/**
+ * Loads a packaged Vite production build from the classpath. Call {@link #load}
+ * at startup with the build's resource root and browser entry, then call {@link #mount}
+ * to serve the assets. Pass the result to {@link Inertia} for the entry script,
+ * stylesheets, and manifest-based asset version, or to {@link Views} for asset
+ * lookups from FreeMarker templates.
+ *
+ * @see <a href="https://laravel.com/php/docs/13.x/vite">Laravel's Vite guide</a>
+ */
 public final class ViteAssets {
     private static final Pattern FILE_NAME = Pattern.compile("[a-zA-Z0-9_-][a-zA-Z0-9._-]*");
 
@@ -26,7 +34,18 @@ public final class ViteAssets {
     private final String version;
     private final String htmlTags;
 
-    /** Loads asset configuration for an entry point. */
+    /**
+     * Reads {@code .vite/manifest.json} under the resource root. Generates a module
+     * script tag for the entry and stylesheet tags for its CSS and the CSS of its
+     * static imports. The SHA-256 digest of the manifest is the asset version.
+     *
+     * @param resources the class loader providing the build output
+     * @param resourceRoot the classpath directory containing the manifest and assets
+     * @param entry the manifest key for the browser entry point
+     * @return the loaded asset resolver and route configuration
+     * @throws IOException if the manifest cannot be read or parsed, a required entry
+     *                     is missing, or an entry script or stylesheet path is invalid
+     */
     public static ViteAssets load(ClassLoader resources, String resourceRoot, String entry) throws IOException {
         byte[] manifest;
         try (InputStream stream = resources.getResourceAsStream(resourceRoot + "/.vite/manifest.json")) {
@@ -48,7 +67,13 @@ public final class ViteAssets {
         return new ViteAssets(resources, resourceRoot, entries, digest(manifest), tags.toString());
     }
 
-    /** Resolves the URL of a source asset. */
+    /**
+     * Resolves a manifest key to a root-relative URL under {@code /assets/}.
+     *
+     * @param source the source asset's key in the Vite manifest
+     * @return the public URL of the built asset
+     * @throws IOException if the manifest entry is missing or its output path is invalid
+     */
     public String url(String source) throws IOException {
         JsonNode entry = entries.path(source);
         if (!entry.isObject()) {
@@ -57,7 +82,13 @@ public final class ViteAssets {
         return "/" + assetPath(entry.path("file").asText());
     }
 
-    /** Registers routes for packaged assets on the supplied {@link Router}. */
+    /**
+     * Registers {@code GET /assets/{file}} for files in the build's classpath asset
+     * directory. Found files receive immutable public caching for one year.
+     * Invalid filenames and missing files return 404.
+     *
+     * @param router the router on which to register the asset route
+     */
     public void mount(Router router) {
         router.get("/assets/{file}", request -> {
             String file = request.pathParam("file");
