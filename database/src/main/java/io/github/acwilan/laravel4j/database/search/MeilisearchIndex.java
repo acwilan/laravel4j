@@ -15,7 +15,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** HTTP adapter for a Meilisearch index with the primary key `id`. */
+/**
+ * HTTP adapter for a Meilisearch index with primary key {@code id}.
+ * Configure the index to search the {@code text} attribute. With authentication
+ * enabled, the token needs access to search, write and delete documents, and
+ * read mutation tasks.
+ *
+ * <p>Writes submit a task and wait for success. If the wait times out or is
+ * interrupted, the server may still finish an accepted task.
+ */
 public final class MeilisearchIndex implements SearchIndex {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpClient http;
@@ -24,7 +32,16 @@ public final class MeilisearchIndex implements SearchIndex {
     private final String apiKey;
     private final Duration timeout;
 
-    /** Configures an HTTP client and connection for a Meilisearch index. */
+    /**
+     * Configures access to a Meilisearch index.
+     *
+     * @param http caller-owned HTTP client
+     * @param endpoint HTTP or HTTPS base URI without user info, query, or fragment
+     * @param index index name, subject to {@link SearchIndex#validateId(String)}
+     * @param apiKey bearer token, or an empty string to omit authentication
+     * @param timeout positive request timeout and overall mutation task wait budget
+     * @throws IllegalArgumentException if the endpoint, name, or timeout is invalid
+     */
     public MeilisearchIndex(HttpClient http, URI endpoint, String index, String apiKey, Duration timeout) {
         this.http = Objects.requireNonNull(http);
         if (endpoint.getHost() == null || endpoint.getRawUserInfo() != null || endpoint.getRawQuery() != null

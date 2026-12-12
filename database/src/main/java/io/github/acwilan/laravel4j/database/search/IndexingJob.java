@@ -6,11 +6,22 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
-/** Connects search index updates to queue jobs. */
+/**
+ * Builds queue handlers that reconcile a derived {@link SearchIndex} against
+ * the application record as it exists when each attempt runs.
+ */
 public final class IndexingJob {
     private IndexingJob() {}
 
-    /** Uses the job payload as the document ID and reloads the current record on each attempt. */
+    /**
+     * Uses the job payload as the document ID. Each attempt reloads the record,
+     * upserts it if present, and deletes the indexed document if it is absent.
+     * An ID mismatch or index update failure propagates to the worker.
+     *
+     * @param index destination search index
+     * @param source function that looks up the current document by ID
+     * @return a handler to register for the application's indexing job type
+     */
     public static QueueWorker.Handler handler(SearchIndex index,
                                               Function<String, Optional<SearchIndex.Document>> source) {
         Objects.requireNonNull(index);

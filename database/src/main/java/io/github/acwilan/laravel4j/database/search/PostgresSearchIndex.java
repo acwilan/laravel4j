@@ -4,12 +4,23 @@ import org.jooq.DSLContext;
 
 import java.util.Objects;
 
-/** A full-text index backed by an application-managed PostgreSQL table. */
+/**
+ * A full-text index backed by {@code laravel4j_search_documents}.
+ * Apply the bundled PostgreSQL search schema before use. Searches use English
+ * plain-text terms and sort by descending rank with document ID as a tie-breaker.
+ * Blank queries browse in document ID order.
+ */
 public final class PostgresSearchIndex implements SearchIndex {
     private final DSLContext sql;
     private final String index;
 
-    /** Opens the named search index using PostgreSQL. */
+    /**
+     * Creates an index backed by the supplied, caller-managed context. A
+     * transaction-scoped context binds index writes to the caller's transaction.
+     *
+     * @param sql PostgreSQL context
+     * @param index logical index name, subject to {@link SearchIndex#validateId(String)}
+     */
     public PostgresSearchIndex(DSLContext sql, String index) {
         this.sql = Objects.requireNonNull(sql);
         SearchIndex.validateId(index);

@@ -18,7 +18,18 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/** A standard SQS queue with a PostgreSQL failed-job journal. The caller owns both clients. */
+/**
+ * A standard Amazon SQS queue with a PostgreSQL journal in
+ * {@code laravel4j_sqs_failures}. Provision the queue and journal table before
+ * use. Polling uses SQS receive counts for attempt tracking and visibility
+ * timeouts for leases and retry delays. These durations round up to whole
+ * seconds and are capped at 12 hours. SQS queue counts are approximate.
+ *
+ * Archival writes the journal before deleting the SQS message. Retrying
+ * sends a new message while marking the journal entry retried. PostgreSQL
+ * and SQS settle independently, so an interruption or partial failure can
+ * lead to redelivery. Use idempotent handlers.
+ */
 public final class SqsQueue implements QueueBackend {
     private static final long MAX_VISIBILITY_MILLIS = Duration.ofHours(12).toMillis();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -27,7 +38,14 @@ public final class SqsQueue implements QueueBackend {
     private final String queueUrl;
     private final DSLContext sql;
 
-    /** Creates an SQS queue with a PostgreSQL failed-job journal. */
+    /**
+     * Creates an adapter using caller-managed resources.
+     *
+     * @param client SQS client configured for the queue
+     * @param queueUrl URL of a standard SQS queue
+     * @param sql PostgreSQL context with access to the failed-job journal
+     * @throws IllegalArgumentException if the queue URL is blank or identifies a FIFO queue
+     */
     public SqsQueue(SqsClient client, String queueUrl, DSLContext sql) {
         if (queueUrl.isBlank() || queueUrl.endsWith(".fifo")) {
             throw new IllegalArgumentException("A standard SQS queue URL is required.");

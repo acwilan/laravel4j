@@ -8,12 +8,24 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** A shared cache backed by application-managed PostgreSQL tables. */
+/**
+ * A shared cache backed by the PostgreSQL tables {@code laravel4j_cache}
+ * and {@code laravel4j_cache_locks}. Apply the bundled cache schema before use.
+ * Expiry uses the database clock. Conditional inserts and lease acquisition
+ * use atomic upserts within the namespace. Lock release requires the current,
+ * unexpired owner's token. Applications sharing values or leases should use
+ * an autocommit context targeting the same database, schema, and namespace.
+ */
 public final class PostgresCacheStore implements CacheStore {
     private final DSLContext sql;
     private final String namespace;
 
-    /** Creates a PostgreSQL cache in the given namespace. */
+    /**
+     * Creates a cache using a caller-managed PostgreSQL context.
+     *
+     * @param sql context for cache and lock queries
+     * @param namespace partition shared by clients using the same cache keys and lock names
+     */
     public PostgresCacheStore(DSLContext sql, String namespace) {
         this.sql = Objects.requireNonNull(sql);
         this.namespace = Objects.requireNonNull(namespace);

@@ -11,22 +11,48 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** A durable queue backed by application-managed PostgreSQL tables. */
+/**
+ * A durable queue backed by the application-managed PostgreSQL tables
+ * {@code laravel4j_jobs} and {@code laravel4j_failed_jobs}. Create both tables
+ * before starting workers. Polling claims
+ * available rows using row locks with {@code SKIP LOCKED}. Lease tokens
+ * fence stale acknowledgements. Failed jobs are released after backoff
+ * or moved to the failure table when their attempt budget is exhausted.
+ */
 public final class PostgresQueue implements QueueBackend {
     private final DSLContext sql;
 
-    /** Creates a queue backed by the supplied PostgreSQL context. */
+    /**
+     * Creates a queue backed by a caller-managed PostgreSQL context. To enqueue
+     * alongside application changes, dispatch through a queue constructed with
+     * the transaction's context.
+     *
+     * @param sql PostgreSQL context with access to the queue tables
+     */
     public PostgresQueue(DSLContext sql) {
         this.sql = Objects.requireNonNull(sql);
     }
 
-    /** A leased job and its current execution attempt. */
+    /**
+     * A leased job and its current delivery attempt, including for SQS deliveries.
+     *
+     * @param id stable job identifier
+     * @param type handler name
+     * @param payload job data
+     * @param attempt one-based delivery attempt
+     */
     public record Job(UUID id, String type, String payload, int attempt) {}
 
     /** Handles a job within a PostgreSQL transaction. */
     @FunctionalInterface
     public interface TransactionalHandler {
-        /** Processes the job using the supplied transaction. */
+        /**
+         * Processes a job using the transaction that will consume it.
+         *
+         * @param job leased job
+         * @param transaction context borrowed for the duration of the handler
+         * @throws Exception if processing fails or is interrupted and must roll back
+         */
         void handle(Job job, DSLContext transaction) throws Exception;
     }
 
@@ -108,7 +134,15 @@ public final class PostgresQueue implements QueueBackend {
         return new Poll(claimed, archived);
     }
 
-    /** Commits a handler's database changes and consumes its job in the same transaction. */
+    /**
+     * Runs a handler after locking and verifying the current PostgreSQL reservation.
+     * The handler's SQL changes and job removal commit together. A thrown exception
+     * or interruption before removal rolls back the transaction. External side
+     * effects need their own idempotency mechanism.
+     *
+     * @param handler callback that uses the supplied transaction context
+     * @return a worker handler that requires a PostgreSQL queue reservation
+     */
     public QueueWorker.Handler transactional(TransactionalHandler handler) {
         Objects.requireNonNull(handler);
         return new QueueWorker.Handler() {
