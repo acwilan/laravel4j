@@ -15,7 +15,19 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** A queue backed by Redis hashes and sorted sets. */
+/**
+ * An at-least-once queue backed by Redis hashes and sorted sets. Redis scripts
+ * use the server clock to dispatch, lease, and settle jobs. Jobs can be redelivered
+ * after lease expiry. Exhausted jobs are archived and can be inspected or retried.
+ *
+ * <p>Producers and workers sharing a queue use the same Redis database and
+ * namespace. {@link #from(Environment, String)} reads {@code REDIS_URL} in the
+ * same format as {@link RedisStore}. Each queue owns its Jedis pool. Close it
+ * after its producers and workers finish using it. Connection and command
+ * failures propagate as Jedis exceptions.
+ *
+ * @see QueueBackend
+ */
 public final class RedisQueue implements QueueBackend, AutoCloseable {
     private static final String SCRIPT = script();
     private static final long MAX_DURATION_MILLIS = Duration.ofDays(365).toMillis();
@@ -23,7 +35,13 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
     private final JedisPooled client;
     private final List<String> keys;
 
-    /** Creates a Redis queue in the given namespace. */
+    /**
+     * Creates a queue that owns its Redis connection pool.
+     *
+     * @param uri the Redis server URI, including any credentials and database index
+     * @param namespace the shared namespace, matching {@code [A-Za-z0-9:_-]+}
+     * @throws IllegalArgumentException if the namespace does not match the required pattern
+     */
     public RedisQueue(URI uri, String namespace) {
         if (!namespace.matches("[A-Za-z0-9:_-]+")) {
             throw new IllegalArgumentException("Invalid Redis queue namespace.");
@@ -33,12 +51,25 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         client = new JedisPooled(uri);
     }
 
-    /** Loads the Redis connection from the application environment. */
+    /**
+     * Creates a queue from the required {@code REDIS_URL} setting.
+     *
+     * @param environment the source of the connection setting
+     * @param namespace the shared namespace, matching {@code [A-Za-z0-9:_-]+}
+     * @return a queue to share and close at application shutdown
+     * @throws IllegalArgumentException if {@code REDIS_URL} is missing, blank, or invalid, or the namespace is invalid
+     */
     public static RedisQueue from(Environment environment, String namespace) {
         return new RedisQueue(environment.required("REDIS_URL", RedisStore::parseUri), namespace);
     }
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * @param backoff nonnegative retry delay, truncated to milliseconds and capped at 365 days
+     * @throws IllegalArgumentException if the type, attempt budget, or backoff is invalid
+     * @throws ArithmeticException if the backoff overflows milliseconds
+     */
     @Override
     public UUID dispatch(String type, String payload, int maxAttempts, Duration backoff) {
         long millis = QueueBackend.validateDispatch(type, payload, maxAttempts, backoff);
@@ -48,7 +79,12 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         return id;
     }
 
-    /** {@inheritDoc} */
+    /**
+     * Returns exact counts at the time of the Redis script. Jobs whose leases
+     * have expired count as ready until polled again.
+     *
+     * @return counts with the approximation flag set to {@code false}
+     */
     @Override
     public QueueStatus status() {
         var counts = (List<?>) eval("status");
@@ -76,7 +112,13 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         return (long) eval("retry", id.toString()) == 1;
     }
 
-    /** {@inheritDoc} */
+    /**
+     * Reserves one eligible job or archives one whose final lease has expired.
+     *
+     * @param leaseMillis lease duration from 1 millisecond through 365 days, inclusive
+     * @return a reservation, an archival result without a reservation, or neither if idle
+     * @throws IllegalArgumentException if the lease duration is outside the supported range
+     */
     @Override
     public Poll poll(long leaseMillis) {
         validateDuration(leaseMillis, 1);
@@ -90,7 +132,7 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         return new Poll(Optional.of(new RedisReservation(job, token)), false);
     }
 
-    /** Closes the Redis queue connection. */
+    /** Closes the owned connection pool. Redis data remains on the server. */
     @Override
     public void close() {
         client.close();
@@ -119,7 +161,10 @@ public final class RedisQueue implements QueueBackend, AutoCloseable {
         }
     }
 
-    /** A Redis job reservation bound to its current lease. */
+    /**
+     * A reservation bound to a Redis lease token. Redis ignores settlement after
+     * the lease expires or the token changes.
+     */
     private final class RedisReservation implements Reservation {
         private final Job job;
         private final String token;

@@ -12,7 +12,20 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** A shared cache backed by a standalone Redis server. */
+/**
+ * A shared string cache backed by a standalone Redis server. Supports persistent
+ * and expiring entries, atomic insertion, owner-token lock leases, and atomic
+ * counters that retain their original expiry. Cache values and lock leases
+ * occupy separate key spaces within a namespace.
+ *
+ * <p>Workers sharing a cache use the same namespace and Redis database.
+ * Use {@link #from(Environment, String)} to read {@code REDIS_URL}, with the
+ * same URI format as {@link RedisStore}. Each cache owns a Jedis pool and
+ * should be closed at application shutdown. Connection and command failures
+ * propagate as Jedis exceptions.
+ *
+ * @see CacheStore
+ */
 public final class RedisCacheStore implements CacheStore, AutoCloseable {
     private static final String RELEASE_LOCK = """
             if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -36,14 +49,26 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
     private final JedisPooled client;
     private final String prefix;
 
-    /** Creates a Redis cache in the given namespace. */
+    /**
+     * Creates a cache that owns its Redis connection pool.
+     *
+     * @param uri the Redis server URI, including any credentials and database index
+     * @param namespace the non-null namespace shared by cooperating cache clients
+     */
     public RedisCacheStore(URI uri, String namespace) {
         Objects.requireNonNull(namespace);
         prefix = "laravel4j:cache:" + namespace.length() + ":" + namespace + ":";
         client = new JedisPooled(uri);
     }
 
-    /** Loads the Redis connection from the application environment. */
+    /**
+     * Creates a cache from the required {@code REDIS_URL} setting.
+     *
+     * @param environment the source of the connection setting
+     * @param namespace the non-null namespace shared by cooperating cache clients
+     * @return a cache to share and close at application shutdown
+     * @throws IllegalArgumentException if {@code REDIS_URL} is missing, blank, or invalid
+     */
     public static RedisCacheStore from(Environment environment, String namespace) {
         return new RedisCacheStore(environment.required("REDIS_URL", RedisStore::parseUri), namespace);
     }
@@ -91,7 +116,17 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
         return Long.valueOf(1).equals(client.eval(RELEASE_LOCK, List.of(lockKey(name)), List.of(owner.toString())));
     }
 
-    /** {@inheritDoc} */
+    /**
+     * Atomically increments a Redis counter. A newly initialized counter expires
+     * after the supplied duration. Existing counters retain their original expiry.
+     *
+     * @param key the cache key reserved for counter operations
+     * @param ttl the lifetime of a newly initialized counter
+     * @param ceiling the positive maximum count, shared by all callers of this counter
+     * @return the count after the operation
+     * @throws IllegalArgumentException if the ceiling is below one or the TTL is below one millisecond
+     * @throws ArithmeticException if the TTL overflows milliseconds
+     */
     @Override
     public long increment(String key, Duration ttl, int ceiling) {
         long millis = CacheStore.ttlMillis(ttl);
@@ -102,7 +137,7 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
                 List.of(Long.toString(millis), Integer.toString(ceiling)));
     }
 
-    /** Closes the Redis cache connection. */
+    /** Closes the owned connection pool. Redis data remains on the server. */
     @Override
     public void close() {
         client.close();
