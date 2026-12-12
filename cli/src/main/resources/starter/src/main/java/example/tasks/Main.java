@@ -48,6 +48,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
+/** Runs the Tasks sample application and its administrative commands. */
 @Command(name = "java -jar <app>.jar", description = "Run the Tasks application.")
 public final class Main implements Callable<Integer> {
     private final Environment environment;
@@ -338,6 +339,7 @@ public final class Main implements Callable<Integer> {
         return failures.isEmpty() ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;
     }
 
+    /** An administrative operation on the application queue. */
     @FunctionalInterface
     private interface QueueAction {
         int run(QueueBackend queue, Database database) throws InterruptedException;

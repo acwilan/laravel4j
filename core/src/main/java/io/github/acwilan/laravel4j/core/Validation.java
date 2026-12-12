@@ -13,12 +13,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+/** Validates input objects and builds field-level error messages. */
 public final class Validation implements AutoCloseable {
     private final ValidatorFactory factory = jakarta.validation.Validation.byDefaultProvider()
             .configure()
             .messageInterpolator(new LocalizedMessages())
             .buildValidatorFactory();
 
+    /** Returns validation errors for an input object. */
     public <T> Map<String, String> errors(T input) {
         Map<String, String> errors = new LinkedHashMap<>();
         violations(input)
@@ -39,6 +41,7 @@ public final class Validation implements AutoCloseable {
         return input;
     }
 
+    /** Releases the underlying validator resources. */
     @Override
     public void close() {
         factory.close();
@@ -49,6 +52,7 @@ public final class Validation implements AutoCloseable {
                 .sorted(Comparator.comparing(ConstraintViolation<T>::getMessage));
     }
 
+    /** Selects localized messages for validation failures. */
     private static final class LocalizedMessages extends ParameterMessageInterpolator {
         @Override
         public String interpolate(String template, Context context) {
@@ -67,6 +71,7 @@ public final class Validation implements AutoCloseable {
         }
     }
 
+    /** Carries a failed validation result. */
     static final class Failed extends RuntimeException {
         private final Map<String, List<String>> errors;
 

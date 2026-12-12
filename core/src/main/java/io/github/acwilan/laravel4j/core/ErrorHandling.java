@@ -9,11 +9,13 @@ import java.util.function.Supplier;
 public record ErrorHandling(Consumer<Failure> reporter, Supplier<Response> renderer) {
     private static final System.Logger LOG = System.getLogger(Application.class.getName());
 
+    /** Configures error reporting and client-facing error responses. */
     public ErrorHandling {
         Objects.requireNonNull(reporter);
         Objects.requireNonNull(renderer);
     }
 
+    /** Returns the default error-handling configuration. */
     public static ErrorHandling defaults() {
         return new ErrorHandling(ErrorHandling::logFailure, ErrorHandling::genericResponse);
     }
@@ -56,6 +58,7 @@ public record ErrorHandling(Consumer<Failure> reporter, Supplier<Response> rende
                 "location", location.length == 0 ? "" : location[0].toString())));
     }
 
+    /** Information about a request failure passed to the reporter. */
     public record Failure(String method, Exception exception) {
     }
 }

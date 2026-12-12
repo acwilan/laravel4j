@@ -74,6 +74,7 @@ public final class Concurrency {
     private Concurrency() {
     }
 
+    /** A task result paired with its position in the submitted batch. */
     private record IndexedResult<T>(int index, T value) {
     }
 }

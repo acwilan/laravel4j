@@ -27,6 +27,7 @@ public final class SqsQueue implements QueueBackend {
     private final String queueUrl;
     private final DSLContext sql;
 
+    /** Creates an SQS queue with a PostgreSQL failed-job journal. */
     public SqsQueue(SqsClient client, String queueUrl, DSLContext sql) {
         if (queueUrl.isBlank() || queueUrl.endsWith(".fifo")) {
             throw new IllegalArgumentException("A standard SQS queue URL is required.");
@@ -36,6 +37,7 @@ public final class SqsQueue implements QueueBackend {
         this.sql = Objects.requireNonNull(sql);
     }
 
+    /** {@inheritDoc} */
     @Override
     public UUID dispatch(String type, String payload, int maxAttempts, Duration backoff) {
         long millis = QueueBackend.validateDispatch(type, payload, maxAttempts, backoff);
@@ -45,6 +47,7 @@ public final class SqsQueue implements QueueBackend {
         return id;
     }
 
+    /** {@inheritDoc} */
     @Override
     public QueueStatus status() {
         var attributes = client.getQueueAttributes(request -> request.queueUrl(queueUrl).attributeNames(
@@ -59,6 +62,7 @@ public final class SqsQueue implements QueueBackend {
                 count(attributes.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_DELAYED)), failed, true);
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<FailedJob> failedJobs(int limit) {
         return sql.fetch("""
@@ -67,6 +71,7 @@ public final class SqsQueue implements QueueBackend {
                 """, queueUrl, QueueBackend.validateLimit(limit)).map(SqsQueue::failedJob);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<FailedJob> failedJob(UUID id) {
         return sql.fetchOptional("""
@@ -74,6 +79,7 @@ public final class SqsQueue implements QueueBackend {
                 """, queueUrl, id).map(SqsQueue::failedJob);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean retry(UUID id) {
         return sql.transactionResult(configuration -> {
@@ -87,6 +93,7 @@ public final class SqsQueue implements QueueBackend {
         });
     }
 
+    /** {@inheritDoc} */
     @Override
     public Poll poll(long leaseMillis) {
         if (leaseMillis < 1) {
@@ -153,8 +160,10 @@ public final class SqsQueue implements QueueBackend {
         client.sendMessage(request -> request.queueUrl(queueUrl).messageBody(body));
     }
 
+    /** The job metadata and payload serialized to SQS. */
     private record Envelope(UUID id, String type, String payload, int maxAttempts, long backoffMillis) {}
 
+    /** An SQS receipt used to acknowledge or retry a leased job. */
     private final class SqsReservation implements Reservation {
         private final Envelope envelope;
         private final Job job;

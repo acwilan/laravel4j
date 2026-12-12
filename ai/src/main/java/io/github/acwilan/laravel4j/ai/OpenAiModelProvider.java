@@ -36,6 +36,7 @@ public final class OpenAiModelProvider implements ModelProvider {
     private final URI baseUri;
     private final String apiKey;
 
+    /** Creates the adapter with an OpenAI API credential. */
     public OpenAiModelProvider(String apiKey) {
         this(URI.create("https://api.openai.com/v1/"), apiKey);
     }
@@ -48,11 +49,13 @@ public final class OpenAiModelProvider implements ModelProvider {
         this.apiKey = apiKey;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Set<Capability> capabilities() {
         return CAPABILITIES;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Generation generate(GenerationRequest request) throws IOException, InterruptedException {
         JsonNode choice = firstChoice(postJson("chat/completions", chatBody(request)));
@@ -77,6 +80,7 @@ public final class OpenAiModelProvider implements ModelProvider {
         return new Generation(answer, calls);
     }
 
+    /** {@inheritDoc} */
     @Override
     public TextStream stream(GenerationRequest request) throws IOException, InterruptedException {
         if (request.schema() != null || !request.tools().isEmpty()) {
@@ -93,6 +97,7 @@ public final class OpenAiModelProvider implements ModelProvider {
         return new OpenAiTextStream(response.body());
     }
 
+    /** {@inheritDoc} */
     @Override
     public List<List<Double>> embed(String model, List<String> inputs) throws IOException, InterruptedException {
         inputs = List.copyOf(inputs);
@@ -127,6 +132,7 @@ public final class OpenAiModelProvider implements ModelProvider {
         return List.copyOf(vectors);
     }
 
+    /** {@inheritDoc} */
     @Override
     public GeneratedImage generateImage(ImageRequest request) throws IOException, InterruptedException {
         ObjectNode body = JSON.createObjectNode().put("model", request.model())
@@ -263,6 +269,7 @@ public final class OpenAiModelProvider implements ModelProvider {
         }
     }
 
+    /** Decodes streaming model text from the provider response. */
     private static final class OpenAiTextStream implements TextStream {
         private final InputStream body;
         private final BufferedReader reader;

@@ -25,8 +25,10 @@ public final class EventBus {
         }
     }
 
+    /** Consumes events dispatched by the event bus. */
     @FunctionalInterface
     public interface Listener<E> {
+        /** Processes the dispatched event. */
         void handle(E event) throws Exception;
     }
 }

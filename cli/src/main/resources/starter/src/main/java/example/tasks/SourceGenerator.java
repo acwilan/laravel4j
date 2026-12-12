@@ -11,9 +11,11 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.WRITE;
 
+/** Scaffolds application components under the selected project root. */
 final class SourceGenerator {
     private static final Set<String> RESTRICTED_TYPE_NAMES = Set.of("var", "yield", "record", "sealed", "permits");
 
+    /** The types of application component the command can scaffold. */
     enum Kind {
         CONTROLLER("src/main/java", """
                 public final class %s implements io.github.acwilan.laravel4j.core.Handler {

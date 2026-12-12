@@ -15,6 +15,7 @@ public final class S3Storage implements FileStorage {
     private final S3Client client;
     private final String bucket;
 
+    /** Uses the supplied S3 client and bucket for file storage. */
     public S3Storage(S3Client client, String bucket) {
         this.client = Objects.requireNonNull(client);
         if (bucket == null || bucket.isBlank()) {
@@ -23,6 +24,7 @@ public final class S3Storage implements FileStorage {
         this.bucket = bucket;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void put(String key, byte[] contents, String contentType) {
         String objectKey = StorageKey.validate(key);
@@ -30,6 +32,7 @@ public final class S3Storage implements FileStorage {
                 RequestBody.fromBytes(contents));
     }
 
+    /** {@inheritDoc} */
     @Override
     public InputStream open(String key) throws IOException {
         String objectKey = StorageKey.validate(key);
@@ -66,6 +69,7 @@ public final class S3Storage implements FileStorage {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void delete(String key) {
         String objectKey = StorageKey.validate(key);

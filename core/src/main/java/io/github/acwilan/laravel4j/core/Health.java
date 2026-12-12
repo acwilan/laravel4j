@@ -3,6 +3,7 @@ package io.github.acwilan.laravel4j.core;
 import java.util.Map;
 import java.util.Objects;
 
+/** Registers health and readiness endpoints. */
 public final class Health {
     private Health() {
     }
@@ -29,8 +30,10 @@ public final class Health {
         return Response.json(code, Map.of("status", status)).withHeader("Cache-Control", "no-store");
     }
 
+    /** Checks whether the application is ready to receive traffic. */
     @FunctionalInterface
     public interface Readiness {
+        /** Returns whether the dependency or service is ready. */
         boolean isReady() throws Exception;
     }
 }

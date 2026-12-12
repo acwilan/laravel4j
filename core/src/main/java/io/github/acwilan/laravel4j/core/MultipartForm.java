@@ -4,6 +4,7 @@ import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.MultiPartFormData;
 import org.eclipse.jetty.io.Content;
+import org.eclipse.jetty.util.Promise;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -11,10 +12,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+/** Parses uploaded files and fields from a multipart request. */
 record MultipartForm(Map<String, List<String>> fields, Map<String, List<UploadedFile>> files) {
     static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -28,7 +31,9 @@ record MultipartForm(Map<String, List<String>> fields, Map<String, List<Uploaded
         parser.setPartHeadersMaxLength(MAX_PART_HEADER_BYTES);
         Map<String, List<String>> fields = new LinkedHashMap<>();
         Map<String, List<UploadedFile>> files = new LinkedHashMap<>();
-        try (var parts = parser.parse(Content.Source.from(ByteBuffer.wrap(body))).join()) {
+        var parsed = new CompletableFuture<MultiPartFormData.Parts>();
+        parser.parse(Content.Source.from(ByteBuffer.wrap(body)), Promise.Invocable.toPromise(parsed));
+        try (var parts = parsed.join()) {
             for (var part : parts) {
                 String name = part.getName();
                 if (name == null || name.isEmpty()
@@ -42,7 +47,10 @@ record MultipartForm(Map<String, List<String>> fields, Map<String, List<Uploaded
                     if (part.getLength() > MAX_FILE_BYTES) {
                         throw new HttpException(413, "Uploaded file is too large");
                     }
-                    byte[] bytes = Content.Source.asByteArrayAsync(part.getContentSource(), MAX_FILE_BYTES).join();
+                    var content = new CompletableFuture<byte[]>();
+                    Content.Source.asByteArrayAsync(part.getContentSource(), MAX_FILE_BYTES,
+                            Promise.Invocable.toPromise(content));
+                    byte[] bytes = content.join();
                     var file = new UploadedFile(part.getFileName(), part.getHeaders().get(HttpHeader.CONTENT_TYPE), bytes);
                     Request.addValue(files, name, file);
                 }

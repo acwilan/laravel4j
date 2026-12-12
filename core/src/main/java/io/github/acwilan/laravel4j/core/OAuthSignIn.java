@@ -12,12 +12,14 @@ public final class OAuthSignIn {
     private final SessionAuth auth;
     private final Map<String, Provider> providers;
 
+    /** Configures OAuth sign-in and account linking. */
     public OAuthSignIn(DataSource database, SessionAuth auth, Map<String, Provider> providers) {
         this.database = Objects.requireNonNull(database);
         this.auth = Objects.requireNonNull(auth);
         this.providers = Map.copyOf(providers);
     }
 
+    /** Provides authorization and identity operations for an OAuth service. */
     public interface Provider {
         /** Builds an authorization URL with state and the S256 challenge for verifier. */
         String authorizationUrl(String state, String verifier) throws Exception;
@@ -26,10 +28,15 @@ public final class OAuthSignIn {
         String subject(String code, String verifier) throws Exception;
     }
 
+    /** The outcome of an OAuth callback. */
     public enum Result {
-        SIGNED_IN, LINKED
+        /** The callback authenticated an account. */
+        SIGNED_IN,
+        /** The callback linked an external identity to the current account. */
+        LINKED
     }
 
+    /** Starts OAuth sign-in and returns the provider authorization URL. */
     public Response beginSignIn(Request request, String provider) throws SQLException {
         if (auth.currentUser(request).isPresent()) {
             throw new HttpException(409, "Sign out before starting provider sign-in");
@@ -37,6 +44,7 @@ public final class OAuthSignIn {
         return begin(request, provider, null);
     }
 
+    /** Starts linking an OAuth identity to the current account. */
     public Response beginLink(Request request, String provider) throws SQLException {
         if (!request.method().equals("POST")) {
             throw new HttpException(405, "Provider linking requires POST");

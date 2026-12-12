@@ -14,18 +14,22 @@ public final class UploadedFile {
         this.bytes = bytes;
     }
 
+    /** Returns the client-supplied filename. */
     public String filename() {
         return filename;
     }
 
+    /** Returns the uploaded part’s content type. */
     public Optional<String> contentType() {
         return Optional.ofNullable(contentType);
     }
 
+    /** Returns the upload length in bytes. */
     public int size() {
         return bytes.length;
     }
 
+    /** Returns the uploaded content as bytes. */
     public byte[] bytes() {
         return bytes.clone();
     }

@@ -26,6 +26,7 @@ public final class Encrypter {
         this.keys = List.copyOf(keys);
     }
 
+    /** Creates an encrypter from application configuration. */
     public static Encrypter from(Environment environment) {
         var keys = new ArrayList<SecretKey>();
         keys.add(environment.required("APP_KEY", Encrypter::parseKey));
@@ -38,6 +39,7 @@ public final class Encrypter {
         return new Encrypter(keys);
     }
 
+    /** Encrypts text and returns an encoded authenticated payload. */
     public String encrypt(String plaintext) {
         byte[] nonce = new byte[NONCE_BYTES];
         RANDOM.nextBytes(nonce);
@@ -51,6 +53,7 @@ public final class Encrypter {
         }
     }
 
+    /** Authenticates and decrypts an encoded payload. */
     public String decrypt(String ciphertext) {
         if (ciphertext == null || !ciphertext.startsWith(PREFIX)) {
             throw invalidCiphertext();

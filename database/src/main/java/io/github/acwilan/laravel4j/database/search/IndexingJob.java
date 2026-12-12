@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
+/** Connects search index updates to queue jobs. */
 public final class IndexingJob {
     private IndexingJob() {}
 

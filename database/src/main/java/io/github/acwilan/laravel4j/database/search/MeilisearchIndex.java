@@ -24,6 +24,7 @@ public final class MeilisearchIndex implements SearchIndex {
     private final String apiKey;
     private final Duration timeout;
 
+    /** Configures an HTTP client and connection for a Meilisearch index. */
     public MeilisearchIndex(HttpClient http, URI endpoint, String index, String apiKey, Duration timeout) {
         this.http = Objects.requireNonNull(http);
         if (endpoint.getHost() == null || endpoint.getRawUserInfo() != null || endpoint.getRawQuery() != null
@@ -41,17 +42,20 @@ public final class MeilisearchIndex implements SearchIndex {
         this.timeout = timeout;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void upsert(Document document) throws IOException, InterruptedException {
         mutate("POST", indexPath + "/documents?primaryKey=id", List.of(document));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void delete(String id) throws IOException, InterruptedException {
         SearchIndex.validateId(id);
         mutate("DELETE", indexPath + "/documents/" + id, null);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Page search(String query, int page, int size) throws IOException, InterruptedException {
         SearchIndex.validatePage(query, page, size);

@@ -12,18 +12,22 @@ import java.util.Optional;
 public final class RedisStore implements AutoCloseable {
     private final JedisPooled client;
 
+    /** Opens a Redis connection using the supplied URI. */
     public RedisStore(URI uri) {
         this.client = new JedisPooled(uri);
     }
 
+    /** Loads the Redis connection from the application environment. */
     public static RedisStore from(Environment environment) {
         return new RedisStore(environment.required("REDIS_URL", RedisStore::parseUri));
     }
 
+    /** Returns the string value for a key if present. */
     public Optional<String> get(String key) {
         return Optional.ofNullable(client.get(key));
     }
 
+    /** Sets the string value for a key. */
     public void set(String key, String value) {
         client.set(key, value);
     }
@@ -37,10 +41,12 @@ public final class RedisStore implements AutoCloseable {
         client.set(key, value, SetParams.setParams().px(milliseconds));
     }
 
+    /** Deletes a key and reports whether it existed. */
     public boolean delete(String key) {
         return client.del(key) != 0;
     }
 
+    /** Closes the Redis connection. */
     @Override
     public void close() {
         client.close();

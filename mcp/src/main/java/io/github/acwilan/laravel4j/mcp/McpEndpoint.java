@@ -29,6 +29,7 @@ import java.util.function.Function;
 
 import static io.modelcontextprotocol.spec.McpSchema.ErrorCodes.*;
 
+/** Registers policy-filtered MCP tools and resources on a Laravel4j {@link Router}. */
 public final class McpEndpoint<U, A> {
     private static final String ACTOR = "laravel4j.mcp.actor";
 
@@ -39,6 +40,7 @@ public final class McpEndpoint<U, A> {
     private final Map<String, Entry<U, A>> tools = new LinkedHashMap<>();
     private final Map<String, Entry<U, A>> resources = new LinkedHashMap<>();
 
+    /** Configures the endpoint identity, authentication and authorization. */
     public McpEndpoint(String name, String version, Function<Request, Optional<U>> authenticate,
                        Authorization<U, A> authorization) {
         this.name = Objects.requireNonNull(name);
@@ -47,6 +49,7 @@ public final class McpEndpoint<U, A> {
         this.authorization = Objects.requireNonNull(authorization);
     }
 
+    /** Registers a tool with typed input and a policy check. */
     public <T> McpEndpoint<U, A> tool(McpSchema.Tool tool, Class<T> inputType, A ability, Object policyResource,
                                     BiFunction<U, T, McpSchema.CallToolResult> invoke) {
         Objects.requireNonNull(tool.inputSchema(), "Tool input schema is required");
@@ -67,6 +70,7 @@ public final class McpEndpoint<U, A> {
         return this;
     }
 
+    /** Registers a resource with a policy check. */
     public McpEndpoint<U, A> resource(McpSchema.Resource resource, A ability, Object policyResource,
                                       Function<U, McpSchema.ReadResourceResult> read) {
         var uri = URI.create(resource.uri());
@@ -203,6 +207,7 @@ public final class McpEndpoint<U, A> {
         }
     }
 
+    /** A registered MCP item with its policy ability and subject. */
     private record Entry<U, A>(A ability, Object resource, Registration<U> registration) {
         private Entry {
             Objects.requireNonNull(ability);
@@ -210,14 +215,18 @@ public final class McpEndpoint<U, A> {
         }
     }
 
+    /** Installs an MCP item for an authorized caller. */
     private interface Registration<U> {
         void register(McpServer.StatelessSyncSpecification server, Function<McpTransportContext, U> actor);
     }
 
+    /** The JSON-RPC response envelope for a transport error. */
     private record ErrorResponse(String jsonrpc, Object id, RpcError error) {}
 
+    /** An error code and message returned by JSON-RPC. */
     private record RpcError(int code, String message) {}
 
+    /** Adapts the framework router to the stateless MCP transport. */
     private static final class RouteTransport implements McpStatelessServerTransport {
         private final McpJsonMapper mapper = McpJsonDefaults.getMapper();
         private McpStatelessServerHandler handler;

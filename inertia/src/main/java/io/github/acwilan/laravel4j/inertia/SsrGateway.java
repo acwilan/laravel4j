@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/** Calls the Inertia server-side rendering service. */
 final class SsrGateway {
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
     private static final System.Logger LOG = System.getLogger(SsrGateway.class.getName());
@@ -52,6 +53,7 @@ final class SsrGateway {
         return Optional.empty();
     }
 
+    /** The head markup and body returned by the renderer. */
     record Rendered(List<String> head, String body) {
     }
 }

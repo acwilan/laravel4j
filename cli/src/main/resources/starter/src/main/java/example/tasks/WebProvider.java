@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
 
+/** Registers the routed web interface and middleware for the Tasks application. */
 final class WebProvider implements ServiceProvider {
     private final DatabaseProvider database;
     private final String origin;

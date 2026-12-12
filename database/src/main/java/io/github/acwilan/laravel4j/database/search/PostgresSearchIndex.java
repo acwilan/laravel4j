@@ -9,12 +9,14 @@ public final class PostgresSearchIndex implements SearchIndex {
     private final DSLContext sql;
     private final String index;
 
+    /** Opens the named search index using PostgreSQL. */
     public PostgresSearchIndex(DSLContext sql, String index) {
         this.sql = Objects.requireNonNull(sql);
         SearchIndex.validateId(index);
         this.index = index;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void upsert(Document document) {
         sql.execute("""
@@ -24,12 +26,14 @@ public final class PostgresSearchIndex implements SearchIndex {
                 """, index, document.id(), document.text());
     }
 
+    /** {@inheritDoc} */
     @Override
     public void delete(String id) {
         SearchIndex.validateId(id);
         sql.execute("DELETE FROM laravel4j_search_documents WHERE index_name = ? AND document_id = ?", index, id);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Page search(String query, int page, int size) {
         SearchIndex.validatePage(query, page, size);

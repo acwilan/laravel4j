@@ -7,6 +7,7 @@ import io.github.acwilan.laravel4j.messaging.SmtpTransport;
 import java.net.URI;
 import java.util.function.Function;
 
+/** Application configuration for HTTP, database, mail and rendering. */
 record Settings(String host, int port, DatabaseSettings database, int poolSize, Mail mail, String ssrEndpoint) {
     static Settings from(Environment environment) {
         return from(environment, null, null);
@@ -42,6 +43,7 @@ record Settings(String host, int port, DatabaseSettings database, int poolSize, 
         return value;
     }
 
+    /** Mail delivery and public link settings for the Tasks app. */
     record Mail(String origin, String host, int port, String from, String username, String password,
                 boolean startTls) {
         @Override

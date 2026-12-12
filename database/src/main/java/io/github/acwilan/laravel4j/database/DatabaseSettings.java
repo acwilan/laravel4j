@@ -8,14 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.Function;
 
+/** JDBC connection settings used by {@link Database}. */
 public record DatabaseSettings(String jdbcUrl, String user, String password) {
     private static final String JDBC_PREFIX = "jdbc:postgresql:";
 
+    /** Returns a description with the password redacted. */
     @Override
     public String toString() {
         return "DatabaseSettings[redacted]";
     }
 
+    /** Loads the default PostgreSQL connection settings from the environment. */
     public static DatabaseSettings postgres(Environment environment, DatabaseSettings defaults) {
         return new DatabaseSettings(
                 environment.getOrDefault("DB_URL", defaults.jdbcUrl(), DatabaseSettings::jdbcUrl),
@@ -23,7 +26,7 @@ public record DatabaseSettings(String jdbcUrl, String user, String password) {
                 environment.getOrDefault("DB_PASSWORD", defaults.password(), Function.identity()));
     }
 
-    /** Loads a named connection from DB_<NAME>_URL, DB_<NAME>_USER and DB_<NAME>_PASSWORD. */
+    /** Loads a named connection from {@code DB_<NAME>_URL}, {@code DB_<NAME>_USER} and {@code DB_<NAME>_PASSWORD}. */
     public static DatabaseSettings named(Environment environment, String name) {
         if (!name.matches("[a-z][a-z0-9_]*")) {
             throw new IllegalArgumentException("Connection names must use lowercase ASCII letters, digits or underscores");
@@ -35,10 +38,12 @@ public record DatabaseSettings(String jdbcUrl, String user, String password) {
                 environment.getOrDefault(prefix + "_PASSWORD", "", Function.identity()));
     }
 
+    /** Infers the jOOQ dialect from the JDBC URL. */
     public SQLDialect dialect() {
         return dialect(jdbcUrl);
     }
 
+    /** Reads the default connection pool size from the environment. */
     public static int poolSize(Environment environment, int defaultSize) {
         return environment.getOrDefault("DB_POOL_SIZE", Integer.toString(defaultSize),
                 value -> integer(value, 1, Integer.MAX_VALUE));

@@ -15,9 +15,11 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
+/** Renders server-side HTML templates. */
 public final class Views {
     private final Configuration templates;
 
+    /** Loads templates from the given classpath resource root. */
     public Views(ClassLoader resources, String templateRoot) {
         templates = new Configuration(Configuration.VERSION_2_3_35);
         templates.setTemplateLoader(new ClassTemplateLoader(resources, templateRoot));
@@ -30,6 +32,7 @@ public final class Views {
         templates.setWrapUncheckedExceptions(true);
     }
 
+    /** Loads templates with access to Vite asset URLs. */
     public Views(ClassLoader resources, String templateRoot, ViteAssets assets) {
         this(resources, templateRoot);
         templates.setSharedVariable("viteAsset", (TemplateMethodModelEx) arguments -> {
@@ -44,6 +47,7 @@ public final class Views {
         });
     }
 
+    /** Renders the given template with its model as an HTML response. */
     public Response render(String template, Map<String, ?> model) throws IOException, TemplateException {
         var html = new StringWriter();
         templates.getTemplate(template).process(model, html);

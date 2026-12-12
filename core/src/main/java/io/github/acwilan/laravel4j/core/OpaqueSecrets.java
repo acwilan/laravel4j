@@ -5,6 +5,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 
+/** Generates and hashes opaque credentials. */
 final class OpaqueSecrets {
     private static final SecureRandom RANDOM = new SecureRandom();
 

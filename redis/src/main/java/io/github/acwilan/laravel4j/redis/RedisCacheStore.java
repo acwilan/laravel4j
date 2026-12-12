@@ -36,52 +36,62 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
     private final JedisPooled client;
     private final String prefix;
 
+    /** Creates a Redis cache in the given namespace. */
     public RedisCacheStore(URI uri, String namespace) {
         Objects.requireNonNull(namespace);
         prefix = "laravel4j:cache:" + namespace.length() + ":" + namespace + ":";
         client = new JedisPooled(uri);
     }
 
+    /** Loads the Redis connection from the application environment. */
     public static RedisCacheStore from(Environment environment, String namespace) {
         return new RedisCacheStore(environment.required("REDIS_URL", RedisStore::parseUri), namespace);
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<String> get(String key) {
         return Optional.ofNullable(client.get(valueKey(key)));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void put(String key, String value, Duration ttl) {
         client.set(valueKey(key), Objects.requireNonNull(value), SetParams.setParams().px(CacheStore.ttlMillis(ttl)));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void forever(String key, String value) {
         client.set(valueKey(key), Objects.requireNonNull(value));
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean add(String key, String value, Duration ttl) {
         return setIfAbsent(valueKey(key), Objects.requireNonNull(value), ttl);
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean forget(String key) {
         return client.del(valueKey(key)) == 1;
     }
 
+    /** {@inheritDoc} */
     @Override
     public Optional<UUID> tryLock(String name, Duration lease) {
         UUID owner = UUID.randomUUID();
         return setIfAbsent(lockKey(name), owner.toString(), lease) ? Optional.of(owner) : Optional.empty();
     }
 
+    /** {@inheritDoc} */
     @Override
     public boolean releaseLock(String name, UUID owner) {
         return Long.valueOf(1).equals(client.eval(RELEASE_LOCK, List.of(lockKey(name)), List.of(owner.toString())));
     }
 
+    /** {@inheritDoc} */
     @Override
     public long increment(String key, Duration ttl, int ceiling) {
         long millis = CacheStore.ttlMillis(ttl);
@@ -92,6 +102,7 @@ public final class RedisCacheStore implements CacheStore, AutoCloseable {
                 List.of(Long.toString(millis), Integer.toString(ceiling)));
     }
 
+    /** Closes the Redis cache connection. */
     @Override
     public void close() {
         client.close();

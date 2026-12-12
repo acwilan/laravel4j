@@ -57,6 +57,34 @@ Mark setup, the action under test, and assertions with `Given`, `When`, and
 together when the behavior depends on it, such as a follow-up request after a
 connection closes.
 
+## Build the Java API reference
+
+Use Java 25 and run the Maven wrapper from the repository root.
+
+```sh
+./mvnw -B -ntp -Papi-reference clean javadoc:aggregate
+```
+
+The documentation site can copy the entire `target/apidocs/` directory to its
+API reference destination and use `index.html` as the entry point. The index and
+search cover the public and protected APIs of all ten reactor modules.
+
+Run the same coverage and link checks as the Verify workflow from the repository
+root. The link check uses Python 3.9 or later.
+
+```sh
+java .github/scripts/CheckJavadoc.java
+python3 .github/scripts/check-javadoc-links.py target/apidocs
+```
+
+Every named production type needs a Javadoc description, including internal and
+starter types. Public and protected declarations in exported types also need
+Javadoc and can inherit a description from an overridden declaration.
+Test sources are outside the coverage check. The aggregate build checks Javadoc
+references during generation, and the link check follows local files and HTML
+anchors in the generated output. The `publication-artifacts` profile separately
+attaches per-module Javadoc JARs.
+
 ## Change the starter template
 
 Edit [the bundled starter](../cli/src/main/resources/starter/) in the framework

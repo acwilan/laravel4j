@@ -10,6 +10,7 @@ public final class DatabaseConnections implements AutoCloseable {
     private final Map<String, Database> opened = new HashMap<>();
     private boolean closed;
 
+    /** Configures named database connections and their default. */
     public DatabaseConnections(String defaultName, Map<String, Connection> configurations) {
         this.configurations = Map.copyOf(configurations);
         if (!this.configurations.containsKey(defaultName)) {
@@ -18,6 +19,7 @@ public final class DatabaseConnections implements AutoCloseable {
         this.defaultName = defaultName;
     }
 
+    /** Returns the default database connection. */
     public Database connection() {
         return connection(defaultName);
     }
@@ -34,6 +36,7 @@ public final class DatabaseConnections implements AutoCloseable {
         return opened.computeIfAbsent(name, ignored -> new Database(configuration.settings(), configuration.poolSize()));
     }
 
+    /** Closes the initialized connection pools. */
     @Override
     public synchronized void close() {
         closed = true;
@@ -41,5 +44,6 @@ public final class DatabaseConnections implements AutoCloseable {
         opened.clear();
     }
 
+    /** Settings for a named database pool. */
     public record Connection(DatabaseSettings settings, int poolSize) {}
 }

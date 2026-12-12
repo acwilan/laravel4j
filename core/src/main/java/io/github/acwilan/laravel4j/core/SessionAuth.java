@@ -14,10 +14,12 @@ public final class SessionAuth {
     private final DataSource database;
     private final String dummyHash = PasswordHasher.hash(new char[0]);
 
+    /** Configures authentication with the supplied data source and password hasher. */
     public SessionAuth(DataSource database) {
         this.database = Objects.requireNonNull(database);
     }
 
+    /** The account identity stored in the session. */
     public record User(long id, String email) {}
 
     /** Registers and signs in a user. An empty result indicates a duplicate email. */
@@ -71,10 +73,12 @@ public final class SessionAuth {
         return Optional.of(user);
     }
 
+    /** Removes the authenticated identity from the session. */
     public void signOut(Request request) {
         request.existingSession().ifPresent(Session::invalidate);
     }
 
+    /** Looks up the authenticated session user. */
     public Optional<User> currentUser(Request request) throws SQLException {
         var session = request.existingSession();
         Optional<Long> id = session.flatMap(value -> value.get(USER_ID, Long.class));
@@ -95,6 +99,7 @@ public final class SessionAuth {
         }
     }
 
+    /** Returns the authenticated user or rejects the request. */
     public Middleware requireUser(Handler guest) {
         Objects.requireNonNull(guest);
         return (request, next) -> currentUser(request).isPresent() ? next.handle(request) : guest.handle(request);

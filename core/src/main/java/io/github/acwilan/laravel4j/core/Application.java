@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+/** Runs an embedded HTTP application and manages its lifecycle. */
 public final class Application implements AutoCloseable {
     private final Server server;
     private final ServerConnector connector;
@@ -30,14 +31,17 @@ public final class Application implements AutoCloseable {
         this.providers = providers;
     }
 
+    /** Starts the application with the supplied router. */
     public static Application start(String host, int port, Router router) throws Exception {
         return start(host, port, router, SessionStore.inMemory());
     }
 
+    /** Starts the application with the supplied router and session store. */
     public static Application start(String host, int port, Router router, SessionStore store) throws Exception {
         return start(host, port, router, store, ErrorHandling.defaults());
     }
 
+    /** Starts the application with the supplied error handling. */
     public static Application start(String host, int port, Router router, SessionStore store, ErrorHandling errors)
             throws Exception {
         return start(host, port, router, List.of(), store, errors);
@@ -48,11 +52,13 @@ public final class Application implements AutoCloseable {
         return start(host, port, providers, SessionStore.inMemory());
     }
 
+    /** Starts the application with ordered providers and the supplied session store. */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store)
             throws Exception {
         return start(host, port, providers, store, ErrorHandling.defaults());
     }
 
+    /** Starts the application with ordered providers, session storage and error handling. */
     public static Application start(String host, int port, List<? extends ServiceProvider> providers, SessionStore store,
                                     ErrorHandling errors) throws Exception {
         List<ServiceProvider> configured = List.copyOf(providers);
@@ -74,14 +80,17 @@ public final class Application implements AutoCloseable {
         }
     }
 
+    /** Returns the bound HTTP port. */
     public int port() {
         return connector.getLocalPort();
     }
 
+    /** Waits for the server to stop. */
     public void join() throws InterruptedException {
         server.join();
     }
 
+    /** Stops the application. */
     @Override
     public synchronized void close() throws Exception {
         if (closed) {
@@ -160,6 +169,7 @@ public final class Application implements AutoCloseable {
         return failure;
     }
 
+    /** Adapts Jetty servlet requests to Laravel4j routing. */
     private static final class DispatchServlet extends HttpServlet {
         private final Router.Dispatch dispatcher;
 

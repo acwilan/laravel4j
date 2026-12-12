@@ -26,11 +26,19 @@ import java.util.regex.Pattern;
 public final class Broadcasting<U, A> {
     private static final Pattern CHANNEL_NAME = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}");
 
+    /** Specifies the access model for a channel. */
     public enum Kind {
-        PUBLIC, PRIVATE, PRESENCE
+        /** A channel available without a membership check. */
+        PUBLIC,
+        /** An authorized channel with no membership roster. */
+        PRIVATE,
+        /** An authorized channel with a membership roster. */
+        PRESENCE
     }
 
+    /** A channel name and its access rules. */
     public record Channel(Kind kind, String name) {
+        /** Creates and validates a channel definition. */
         public Channel {
             Objects.requireNonNull(kind);
             if (!CHANNEL_NAME.matcher(name).matches()) {
@@ -41,6 +49,7 @@ public final class Broadcasting<U, A> {
 
     /** Public profile projected from the authenticated user. IDs must be stable across connections. */
     public record Member(String id, Map<String, ?> data) {
+        /** Creates the broadcaster with the supplied channel configuration. */
         public Member {
             if (id.isBlank()) {
                 throw new IllegalArgumentException("Presence member ID must not be blank");
@@ -49,8 +58,10 @@ public final class Broadcasting<U, A> {
         }
     }
 
+    /** Resolves the user associated with an incoming connection. */
     @FunctionalInterface
     public interface CurrentUser<U> {
+        /** Returns the current user for the request. */
         Optional<U> resolve(Request request) throws Exception;
     }
 
@@ -180,6 +191,7 @@ public final class Broadcasting<U, A> {
         }
     }
 
+    /** A message sent over a broadcast connection. */
     private record BroadcastMessage(String type, String event, Object data) {
     }
 
@@ -196,23 +208,27 @@ public final class Broadcasting<U, A> {
             this.profile = profile;
         }
 
+        /** {@inheritDoc} */
         @Override
         public void onWebSocketOpen(Session session) {
             socket = session;
             join(this);
         }
 
+        /** {@inheritDoc} */
         @Override
         public void onWebSocketText(String message) {
             socket.close(StatusCode.POLICY_VIOLATION, "Receive-only endpoint", Callback.NOOP);
         }
 
+        /** {@inheritDoc} */
         @Override
         public void onWebSocketBinary(ByteBuffer message, Callback callback) {
             callback.succeed();
             socket.close(StatusCode.POLICY_VIOLATION, "Receive-only endpoint", Callback.NOOP);
         }
 
+        /** {@inheritDoc} */
         @Override
         public void onWebSocketClose(int statusCode, String reason, Callback callback) {
             try {

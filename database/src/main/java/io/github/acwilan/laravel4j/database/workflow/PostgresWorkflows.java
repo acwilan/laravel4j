@@ -16,11 +16,13 @@ import java.util.UUID;
 
 /** Runs ordered, checkpointed workflows on a PostgreSQL queue in the same database. */
 public final class PostgresWorkflows {
+    /** The queue job type for advancing a workflow by one step. */
     public static final String JOB_TYPE = "laravel4j.workflow.step";
 
     private final DSLContext sql;
     private final Map<String, List<Step>> definitions;
 
+    /** Configures workflow definitions against a PostgreSQL context. */
     public PostgresWorkflows(DSLContext sql, Map<String, List<Step>> definitions) {
         this.sql = Objects.requireNonNull(sql);
         var copy = new HashMap<String, List<Step>>();
@@ -33,19 +35,25 @@ public final class PostgresWorkflows {
         this.definitions = Map.copyOf(copy);
     }
 
+    /** A durable step in a workflow definition. */
     @FunctionalInterface
     public interface Step {
+        /** Processes the current state and returns the state for the next step. */
         String run(Context context) throws Exception;
     }
 
+    /** The step identifier, current workflow state and active transaction. */
     public record Context(UUID workflowId, int stepIndex, String state, DSLContext transaction) {
+        /** Returns a stable idempotency key for this workflow step. */
         public String idempotencyKey() {
             return workflowId + ":" + stepIndex;
         }
     }
 
+    /** The stored state and completion progress of a workflow. */
     public record Progress(UUID id, String type, String state, int completedSteps, int stepCount,
                            UUID pendingJob, Optional<QueueBackend.FailedJob> failure) {
+        /** Reports whether every step has completed. */
         public boolean completed() {
             return completedSteps == stepCount;
         }
@@ -78,10 +86,12 @@ public final class PostgresWorkflows {
         return id;
     }
 
+    /** Returns a worker handler for workflow step jobs. */
     public QueueWorker.Handler handler() {
         return new PostgresQueue(sql).transactional(this::advance);
     }
 
+    /** Looks up persisted progress for a workflow. */
     public Optional<Progress> inspect(UUID id) {
         return sql.fetchOptional("""
                 SELECT w.*, f.attempts, f.error, f.failed_at

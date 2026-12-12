@@ -9,6 +9,7 @@ import org.eclipse.jetty.session.SessionManager;
 import javax.sql.DataSource;
 import java.util.Objects;
 
+/** Selects the persistence backend for HTTP sessions. */
 public final class SessionStore {
     private final DataSource dataSource;
 
@@ -16,6 +17,7 @@ public final class SessionStore {
         this.dataSource = dataSource;
     }
 
+    /** Stores sessions in memory for the lifetime of the server. */
     public static SessionStore inMemory() {
         return new SessionStore(null);
     }

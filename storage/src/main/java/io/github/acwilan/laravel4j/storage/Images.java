@@ -12,8 +12,11 @@ import java.util.Locale;
 
 /** Reads JPEG and PNG images and generates bounded, single-frame PNG derivatives. */
 public final class Images {
+    /** Maximum length of encoded image input in bytes. */
     public static final int MAX_INPUT_BYTES = 8 * 1024 * 1024;
+    /** Maximum supported image width or height in pixels. */
     public static final int MAX_DIMENSION = 4096;
+    /** Maximum supported total pixel count for image input. */
     public static final int MAX_PIXELS = 8_000_000;
 
     private final BufferedImage image;
@@ -22,10 +25,12 @@ public final class Images {
         this.image = image;
     }
 
+    /** Decodes bounded image bytes. */
     public static Images read(byte[] input) throws IOException {
         return read(new ByteArrayInputStream(input));
     }
 
+    /** Reads and decodes an image from a storage disk. */
     public static Images read(FileStorage disk, String key) throws IOException {
         try (var input = disk.open(key)) {
             return read(input);
@@ -60,10 +65,12 @@ public final class Images {
         }
     }
 
+    /** Returns the image width in pixels. */
     public int width() {
         return image.getWidth();
     }
 
+    /** Returns the image height in pixels. */
     public int height() {
         return image.getHeight();
     }
@@ -85,6 +92,7 @@ public final class Images {
         return draw((width() - cropWidth) / 2, (height() - cropHeight) / 2, cropWidth, cropHeight, width, height);
     }
 
+    /** Encodes the current image as PNG. */
     public byte[] png() throws IOException {
         var output = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "png", output)) {

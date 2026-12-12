@@ -3,7 +3,9 @@ package example.tasks;
 import io.github.acwilan.laravel4j.core.Authorization;
 import io.github.acwilan.laravel4j.core.SessionAuth.User;
 
+/** Checks whether an account may act on an owned task. */
 final class TaskPolicy implements Authorization.Policy<User, TaskPolicy.Ability, Tasks.OwnedTask> {
+    /** Actions evaluated against task ownership. */
     enum Ability { VIEW, UPDATE, DELETE }
 
     @Override

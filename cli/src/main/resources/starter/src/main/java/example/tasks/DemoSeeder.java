@@ -10,6 +10,7 @@ import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 
+/** Populates the Tasks database with optional demo data. */
 final class DemoSeeder {
     private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2025-01-01T00:00:00Z");
 

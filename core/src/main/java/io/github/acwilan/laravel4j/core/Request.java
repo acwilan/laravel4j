@@ -15,6 +15,7 @@ import java.util.function.Function;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+/** Provides the HTTP request data available to route handlers. */
 public final class Request {
     private static final int MAX_BODY_BYTES = 1024 * 1024;
     private static final int MAX_QUERY_LENGTH = 8 * 1024;
@@ -30,23 +31,28 @@ public final class Request {
         this.pathParameters = pathParameters;
     }
 
+    /** Returns the HTTP request method. */
     public String method() {
         return servletRequest.getMethod();
     }
 
+    /** Returns the request path. */
     public String path() {
         return Objects.requireNonNullElse(servletRequest.getPathInfo(), "/");
     }
 
+    /** Returns the request URL. */
     public String url() {
         String query = servletRequest.getQueryString();
         return query == null ? servletRequest.getRequestURI() : servletRequest.getRequestURI() + "?" + query;
     }
 
+    /** Looks up a request header by name. */
     public Optional<String> header(String name) {
         return Optional.ofNullable(servletRequest.getHeader(name));
     }
 
+    /** Returns the value captured by a named route parameter. */
     public String pathParam(String name) {
         return Objects.requireNonNull(pathParameters.get(name), () -> "Unknown path parameter: " + name);
     }
@@ -62,6 +68,7 @@ public final class Request {
         }
     }
 
+    /** Returns a session, creating one if needed. */
     public Session session() {
         return new Session(servletRequest.getSession());
     }
@@ -72,6 +79,7 @@ public final class Request {
         servletRequest.changeSessionId();
     }
 
+    /** Looks up the session without creating one. */
     public Optional<Session> existingSession() {
         return Optional.ofNullable(servletRequest.getSession(false)).map(Session::new);
     }
@@ -112,6 +120,7 @@ public final class Request {
         return multipart().files();
     }
 
+    /** Decodes the JSON request body as the requested type. */
     public <T> T json(Class<T> type) {
         requireMediaType("application/json");
         try {

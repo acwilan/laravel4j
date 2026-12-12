@@ -14,10 +14,12 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 public final class LocalStorage implements FileStorage {
     private final Path root;
 
+    /** Creates a local storage disk rooted at the given directory. */
     public LocalStorage(Path root) throws IOException {
         this.root = Files.createDirectories(root).toRealPath();
     }
 
+    /** {@inheritDoc} */
     @Override
     public void put(String key, byte[] contents, String contentType) throws IOException {
         Path target = resolve(key);
@@ -31,6 +33,7 @@ public final class LocalStorage implements FileStorage {
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public InputStream open(String key) throws IOException {
         Path target = resolve(key);
@@ -40,6 +43,7 @@ public final class LocalStorage implements FileStorage {
         return Files.newInputStream(target, NOFOLLOW_LINKS);
     }
 
+    /** {@inheritDoc} */
     @Override
     public void delete(String key) throws IOException {
         Path target = resolve(key);

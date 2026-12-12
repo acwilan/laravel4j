@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+/** Sends outbound HTTP requests with configurable deadlines and retries. */
 public final class OutboundHttpClient implements AutoCloseable {
     private final URI baseUri;
     private final Duration timeout;
@@ -38,32 +39,39 @@ public final class OutboundHttpClient implements AutoCloseable {
         this.closeTransport = closeTransport;
     }
 
+    /** Creates a builder for an outbound client. */
     public static Builder builder(URI baseUri) {
         return new Builder(baseUri);
     }
 
+    /** Sends a GET request. */
     public Response get(String target) throws IOException, InterruptedException {
         return send(Method.GET, target);
     }
 
+    /** Sends an HTTP request with a byte-array body. */
     public Response send(Method method, String target) throws IOException, InterruptedException {
         return send(method, target, RetryMode.IDEMPOTENT_ONLY);
     }
 
+    /** Sends an HTTP request with headers and a byte-array body. */
     public Response send(Method method, String target, RetryMode retryMode) throws IOException, InterruptedException {
         return send(method, target, HttpRequest.BodyPublishers.noBody(), false, retryMode);
     }
 
+    /** Sends an HTTP request with a JSON body. */
     public Response sendJson(Method method, String target, Object value) throws IOException, InterruptedException {
         return sendJson(method, target, value, RetryMode.IDEMPOTENT_ONLY);
     }
 
+    /** Sends an HTTP request with headers and a JSON body. */
     public Response sendJson(Method method, String target, Object value, RetryMode retryMode)
             throws IOException, InterruptedException {
         var body = HttpRequest.BodyPublishers.ofString(Json.write(value));
         return send(method, target, body, true, retryMode);
     }
 
+    /** Closes the outbound client. */
     @Override
     public void close() {
         closeTransport.run();
@@ -138,8 +146,20 @@ public final class OutboundHttpClient implements AutoCloseable {
         return duration;
     }
 
+    /** HTTP methods supported by the outbound client. */
     public enum Method {
-        GET(true), HEAD(true), DELETE(true), PUT(true), POST(false), PATCH(false);
+        /** Requests a representation. */
+        GET(true),
+        /** Requests headers without a response body. */
+        HEAD(true),
+        /** Requests deletion of a resource. */
+        DELETE(true),
+        /** Replaces a resource representation. */
+        PUT(true),
+        /** Submits a representation for processing. */
+        POST(false),
+        /** Applies a partial update to a resource. */
+        PATCH(false);
 
         private final boolean idempotent;
 
@@ -148,15 +168,22 @@ public final class OutboundHttpClient implements AutoCloseable {
         }
     }
 
+    /** Controls which methods may be retried. */
     public enum RetryMode {
-        IDEMPOTENT_ONLY, ALLOW_NON_IDEMPOTENT
+        /** Retries only idempotent methods. */
+        IDEMPOTENT_ONLY,
+        /** Allows retries for non-idempotent methods as well. */
+        ALLOW_NON_IDEMPOTENT
     }
 
+    /** Executes a single outbound request. */
     @FunctionalInterface
     public interface Exchange {
+        /** Sends the request and returns its HTTP response. */
         Response send(HttpRequest request) throws IOException, InterruptedException;
     }
 
+    /** Configures and constructs an outbound client. */
     public static final class Builder {
         private final URI baseUri;
         private final Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -173,22 +200,26 @@ public final class OutboundHttpClient implements AutoCloseable {
             this.baseUri = baseUri.getRawPath().endsWith("/") ? baseUri : URI.create(baseUri + "/");
         }
 
+        /** Sets a default request header. */
         public Builder header(String name, String value) {
             HttpRequest.newBuilder(baseUri).setHeader(name, value);
             headers.put(name, value);
             return this;
         }
 
+        /** Sets the connection-establishment timeout. */
         public Builder connectTimeout(Duration value) {
             connectTimeout = positive(value);
             return this;
         }
 
+        /** Sets the request timeout. */
         public Builder timeout(Duration value) {
             timeout = positive(value);
             return this;
         }
 
+        /** Configures retry behavior. */
         public Builder retry(int attempts, Duration delay) {
             if (attempts < 1 || delay.isNegative()) {
                 throw new IllegalArgumentException("Retry requires at least one attempt and a nonnegative delay");
@@ -198,61 +229,74 @@ public final class OutboundHttpClient implements AutoCloseable {
             return this;
         }
 
+        /** Creates the configured HTTP client. */
         public OutboundHttpClient build() {
             var client = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
             long timeoutNanos = TimeUnit.NANOSECONDS.convert(timeout);
             return new OutboundHttpClient(this, request -> exchange(client, request, timeoutNanos), client::close);
         }
 
+        /** Creates a client backed by a supplied request exchange. */
         public OutboundHttpClient fake(Exchange substitute) {
             return new OutboundHttpClient(this, Objects.requireNonNull(substitute), () -> {});
         }
     }
 
+    /** The status, headers and body of an outbound HTTP response. */
     public static final class Response {
         private final int status;
         private final HttpHeaders headers;
         private final byte[] body;
 
+        /** Creates a response from status, headers and bytes. */
         public Response(int status, HttpHeaders headers, byte[] body) {
             this.status = status;
             this.headers = Objects.requireNonNull(headers);
             this.body = body.clone();
         }
 
+        /** Creates a response with a JSON-encoded body. */
         public static Response json(int status, Object value) {
             var headers = HttpHeaders.of(Map.of("Content-Type", List.of("application/json")), (k, v) -> true);
             return new Response(status, headers, Json.write(value).getBytes(StandardCharsets.UTF_8));
         }
 
+        /** Returns the HTTP response status. */
         public int status() {
             return status;
         }
 
+        /** Returns the response headers. */
         public HttpHeaders headers() {
             return headers;
         }
 
+        /** Looks up the response header by name. */
         public Optional<String> header(String name) {
             return headers.firstValue(name);
         }
 
+        /** Returns the response body as bytes. */
         public byte[] bytes() {
             return body.clone();
         }
 
+        /** Decodes the response body as text. */
         public String body() {
             return new String(body, StandardCharsets.UTF_8);
         }
 
+        /** Decodes the response body as the requested JSON type. */
         public <T> T json(Class<T> type) throws IOException {
             return Json.read(body, type);
         }
 
+        /** Reports whether the status is in the 2xx range. */
         public boolean successful() {
             return status >= 200 && status < 300;
         }
 
+        /** Throws a status exception for a non-successful response. */
         public Response throwIfFailed() throws StatusException {
             if (status >= 400 && status < 600) {
                 throw new StatusException(this);
@@ -261,6 +305,7 @@ public final class OutboundHttpClient implements AutoCloseable {
         }
     }
 
+    /** A failure caused by a non-successful HTTP status. */
     public static final class StatusException extends IOException {
         private final Response response;
 
@@ -269,6 +314,7 @@ public final class OutboundHttpClient implements AutoCloseable {
             this.response = response;
         }
 
+        /** Returns the response that caused the failure. */
         public Response response() {
             return response;
         }
