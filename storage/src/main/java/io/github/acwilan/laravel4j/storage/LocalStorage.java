@@ -10,11 +10,21 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
-/** A local disk in a directory controlled exclusively by the application. */
+/**
+ * A local disk in a directory controlled exclusively by the application.
+ * Writes create parent directories and replace the target through an atomic
+ * move on the same filesystem. The disk stores only the bytes and rejects
+ * symbolic links encountered along a key. Use a root outside public assets.
+ */
 public final class LocalStorage implements FileStorage {
     private final Path root;
 
-    /** Creates a local storage disk rooted at the given directory. */
+    /**
+     * Creates the directory if needed and resolves it to its real path.
+     *
+     * @param root application-controlled storage directory
+     * @throws IOException if the directory cannot be created or resolved
+     */
     public LocalStorage(Path root) throws IOException {
         this.root = Files.createDirectories(root).toRealPath();
     }

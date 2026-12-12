@@ -2,7 +2,7 @@ package io.github.acwilan.laravel4j.storage;
 
 import java.util.regex.Pattern;
 
-/** Validates file keys shared by local and S3 storage. */
+/** Enforces the shared {@link FileStorage} key syntax before backend operations. */
 final class StorageKey {
     private static final Pattern SEGMENT = Pattern.compile("[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,254}");
 
