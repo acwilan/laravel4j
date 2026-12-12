@@ -9,7 +9,16 @@ import java.util.Optional;
 
 import static com.mongodb.client.model.Filters.eq;
 
-/** CRUD for a collection whose documents use BSON ObjectId identifiers. */
+/**
+ * Inserts, reads, replaces, and deletes documents in one collection by BSON
+ * {@link ObjectId}. The repository assigns the identifier on insert and
+ * preserves it on replacement. It shares its client with the creating
+ * {@link MongoDocuments} instance and is usable while that instance is open.
+ *
+ * <p>MongoDB driver and mapper exceptions propagate to the caller.
+ *
+ * @param <T> the application model type
+ */
 public final class MongoRepository<T> {
     private final MongoCollection<Document> collection;
     private final DocumentMapper<T> mapper;
@@ -19,26 +28,48 @@ public final class MongoRepository<T> {
         this.mapper = Objects.requireNonNull(mapper);
     }
 
-    /** Inserts a model and returns its generated document ID. */
+    /**
+     * Inserts a mapped model with a fresh {@code ObjectId}.
+     *
+     * @param model the model to insert
+     * @return the generated ID after the write is acknowledged
+     */
     public ObjectId insert(T model) {
         ObjectId id = new ObjectId();
         collection.insertOne(document(id, model));
         return id;
     }
 
-    /** Finds a model by its document ID. */
+    /**
+     * Looks up a document by ID and maps the stored document.
+     *
+     * @param id the non-null document ID
+     * @return the mapped model, or empty if absent
+     */
     public Optional<T> find(ObjectId id) {
         var document = collection.find(eq("_id", Objects.requireNonNull(id))).first();
         return Optional.ofNullable(document).map(mapper::read);
     }
 
-    /** Replaces an existing document, preserving its ID. Returns false when the ID is absent. */
+    /**
+     * Replaces the full document for an existing ID, preserving the ID.
+     * Fields omitted by the mapper are removed.
+     *
+     * @param id the non-null document ID to match and preserve
+     * @param model the replacement model
+     * @return whether a document matched, including when its contents were already identical
+     */
     public boolean replace(ObjectId id, T model) {
         Objects.requireNonNull(id);
         return collection.replaceOne(eq("_id", id), document(id, model)).getMatchedCount() != 0;
     }
 
-    /** Deletes a document and reports whether it was found. */
+    /**
+     * Deletes a document by ID.
+     *
+     * @param id the non-null document ID
+     * @return whether a document was deleted
+     */
     public boolean delete(ObjectId id) {
         return collection.deleteOne(eq("_id", Objects.requireNonNull(id))).getDeletedCount() != 0;
     }
