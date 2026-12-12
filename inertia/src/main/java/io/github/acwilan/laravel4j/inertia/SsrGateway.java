@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Calls the Inertia server-side rendering service. */
+/**
+ * Posts an Inertia page to a trusted server-side renderer with a two-second
+ * timeout. Failed or invalid responses leave the adapter free to render its
+ * client-side shell.
+ */
 final class SsrGateway {
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
     private static final System.Logger LOG = System.getLogger(SsrGateway.class.getName());
@@ -53,7 +57,12 @@ final class SsrGateway {
         return Optional.empty();
     }
 
-    /** The head markup and body returned by the renderer. */
+    /**
+     * The markup returned by the server-side renderer for insertion into the document.
+     *
+     * @param head the markup snippets for the document head
+     * @param body the nonblank markup for the document body
+     */
     record Rendered(List<String> head, String body) {
     }
 }
