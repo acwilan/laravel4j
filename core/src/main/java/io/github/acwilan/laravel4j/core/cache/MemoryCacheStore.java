@@ -8,7 +8,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** A thread-safe cache and lease store scoped to one instance. */
+/**
+ * A thread-safe cache and lease store scoped to one instance.
+ * Expiration uses a monotonic clock. Call {@link #purgeExpired()} to reclaim
+ * expired entries and leases even when their keys are no longer used.
+ */
 public final class MemoryCacheStore implements CacheStore {
     private final ConcurrentHashMap<String, Entry<String>> values = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Entry<UUID>> locks = new ConcurrentHashMap<>();

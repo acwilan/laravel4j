@@ -22,7 +22,15 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-/** Bridges application events to a single application's WebSocket subscribers. */
+/**
+ * Bridges application events to WebSocket subscribers connected to this application
+ * instance. The application owns the WebSocket lifecycle. Publications use the
+ * channel kind and name together, and presence rosters include one profile per
+ * member ID even when that member has several connections.
+ *
+ * @param <U> the authenticated user type
+ * @param <A> the authorization ability type
+ */
 public final class Broadcasting<U, A> {
     private static final Pattern CHANNEL_NAME = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}");
 
@@ -36,9 +44,20 @@ public final class Broadcasting<U, A> {
         PRESENCE
     }
 
-    /** A channel name and its access rules. */
+    /**
+     * A channel name and its access rules.
+     *
+     * @param kind the subscription access model
+     * @param name the case-sensitive channel name
+     */
     public record Channel(Kind kind, String name) {
-        /** Creates and validates a channel definition. */
+        /**
+         * Creates and validates a channel definition.
+         *
+         * @param kind the subscription access model
+         * @param name an ASCII alphanumeric initial character followed by up to 127 ASCII letters, digits, dots, underscores, or hyphens
+         * @throws IllegalArgumentException if the channel name is invalid
+         */
         public Channel {
             Objects.requireNonNull(kind);
             if (!CHANNEL_NAME.matcher(name).matches()) {
@@ -47,9 +66,21 @@ public final class Broadcasting<U, A> {
         }
     }
 
-    /** Public profile projected from the authenticated user. IDs must be stable across connections. */
+    /**
+     * A public profile projected from the authenticated user and shared with presence subscribers.
+     *
+     * @param id the nonblank member ID, stable across connections
+     * @param data the public profile data in a shallow immutable map
+     */
     public record Member(String id, Map<String, ?> data) {
-        /** Creates the broadcaster with the supplied channel configuration. */
+        /**
+         * Creates a presence member and copies the profile map.
+         *
+         * @param id the nonblank, stable member ID
+         * @param data the public profile data to copy
+         * @throws IllegalArgumentException if the ID is blank
+         * @throws NullPointerException if an argument, map key, or map value is null
+         */
         public Member {
             if (id.isBlank()) {
                 throw new IllegalArgumentException("Presence member ID must not be blank");
@@ -58,10 +89,20 @@ public final class Broadcasting<U, A> {
         }
     }
 
-    /** Resolves the user associated with an incoming connection. */
+    /**
+     * Resolves the user associated with an incoming connection.
+     *
+     * @param <U> the user type
+     */
     @FunctionalInterface
     public interface CurrentUser<U> {
-        /** Returns the current user for the request. */
+        /**
+         * Resolves the user during a protected channel upgrade.
+         *
+         * @param request the WebSocket upgrade request
+         * @return the authenticated user, or empty for an anonymous request
+         * @throws Exception if user resolution fails
+         */
         Optional<U> resolve(Request request) throws Exception;
     }
 
@@ -72,7 +113,17 @@ public final class Broadcasting<U, A> {
     private final Function<? super U, Member> members;
     private final Map<Channel, Set<Subscriber>> subscribers = new HashMap<>();
 
-    /** Configures the exact browser origins and the policy ability checked for protected channels. */
+    /**
+     * Configures the broadcaster for an application. User resolution, authorization,
+     * and member projection run during WebSocket upgrades and can be called concurrently.
+     *
+     * @param origins the exact permitted Origin header values for all channels
+     * @param currentUser the user resolver for protected channel upgrades
+     * @param authorization the authorization service that checks the requested channel
+     * @param subscribeAbility the ability checked for private and presence subscriptions
+     * @param members the public profile projection for an authorized presence user
+     * @throws IllegalArgumentException if origins is empty or contains a wildcard or the string {@code "null"}
+     */
     public Broadcasting(Set<String> origins, CurrentUser<U> currentUser, Authorization<U, A> authorization,
                         A subscribeAbility, Function<? super U, Member> members) {
         this.origins = Set.copyOf(origins);
@@ -85,7 +136,18 @@ public final class Broadcasting<U, A> {
         this.members = Objects.requireNonNull(members);
     }
 
-    /** Projects a named broadcast and its payload from an existing application event. */
+    /**
+     * Registers a synchronous event listener that projects a channel and a payload.
+     * Connected subscribers of the projected channel receive the JSON message.
+     * Projection and serialization failures propagate through {@link EventBus#dispatch(Object)}.
+     *
+     * @param <E> the event type
+     * @param events the dispatcher that owns the listener
+     * @param type the exact runtime event class to match
+     * @param name the event name sent to subscribers
+     * @param channel the destination channel projection
+     * @param payload the payload projection
+     */
     public <E> void listen(EventBus events, Class<E> type, String name,
                            Function<? super E, Channel> channel, Function<? super E, ?> payload) {
         Objects.requireNonNull(name);
@@ -195,7 +257,10 @@ public final class Broadcasting<U, A> {
     private record BroadcastMessage(String type, String event, Object data) {
     }
 
-    /** WebSocket endpoint instance created by Broadcasting for an authorized connection. */
+    /**
+     * A receive-only WebSocket endpoint created for each accepted connection. The broadcaster
+     * tracks the subscription from open through close and updates any presence roster.
+     */
     public final class Subscriber implements Session.Listener.AutoDemanding {
         private final Channel channel;
         private final String memberId;
