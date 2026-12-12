@@ -5,7 +5,9 @@ import java.util.Optional;
 /**
  * An in-memory upload parsed from a multipart request. The filename and media
  * type are client-supplied metadata. The framework retains the original
- * content bytes and exposes copies.
+ * content bytes and exposes copies. Obtain uploads from {@link Request#files()}.
+ * Choose a storage key in application code and validate the content before
+ * relying on its reported media type.
  */
 public final class UploadedFile {
     private final String filename;

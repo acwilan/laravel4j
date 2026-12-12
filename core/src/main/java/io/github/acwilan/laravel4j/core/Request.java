@@ -178,7 +178,8 @@ public final class Request {
 
     /**
      * Reads multipart uploads, sharing the parsed body with {@link #form()}.
-     * Multipart limits include 4 MiB for the body, 2 MiB per upload, and 128 parts.
+     * Multipart limits include 4 MiB for the body, 2 MiB per upload,
+     * 128 parts, and 8 KiB of headers per part.
      *
      * @return an immutable map of field names to immutable upload lists in occurrence order
      * @throws HttpException with status 400 for malformed input, 413 for a multipart limit,

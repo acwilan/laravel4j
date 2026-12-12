@@ -10,12 +10,30 @@ import java.io.InputStream;
 import java.nio.file.NoSuchFileException;
 import java.util.Objects;
 
-/** An S3 disk using a caller-owned AWS SDK client. SDK failures propagate. */
+/**
+ * A disk backed by an existing bucket and a caller-owned synchronous AWS SDK client.
+ * Configure the client's region and credentials for the provider. S3-compatible
+ * providers may also require an endpoint override, path-style addressing, or
+ * checksum calculation and validation set to required only. Close the shared
+ * client when the application shuts down.
+ *
+ * <p>Writes pass the supplied media type to S3. Reads translate the SDK's
+ * {@link NoSuchKeyException} to {@link NoSuchFileException}. Other SDK service
+ * and client failures propagate. Closing a stream before reading to end of
+ * file aborts the underlying response.
+ */
 public final class S3Storage implements FileStorage {
     private final S3Client client;
     private final String bucket;
 
-    /** Uses the supplied S3 client and bucket for file storage. */
+    /**
+     * Uses the supplied S3 client and bucket for file storage.
+     *
+     * @param client configured synchronous client
+     * @param bucket name of an existing bucket
+     * @throws NullPointerException if the client is null
+     * @throws IllegalArgumentException if the bucket is null or blank
+     */
     public S3Storage(S3Client client, String bucket) {
         this.client = Objects.requireNonNull(client);
         if (bucket == null || bucket.isBlank()) {

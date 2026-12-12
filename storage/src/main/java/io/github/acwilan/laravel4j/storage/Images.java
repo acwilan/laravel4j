@@ -10,7 +10,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
 
-/** Reads JPEG and PNG images and generates bounded, single-frame PNG derivatives. */
+/**
+ * Decodes the first frame of a JPEG or PNG with Java Image I/O and ignores
+ * orientation metadata. The encoded input is bounded by {@link #MAX_INPUT_BYTES}.
+ * Source images and requested transform boxes must satisfy both
+ * {@link #MAX_DIMENSION} and {@link #MAX_PIXELS}.
+ */
 public final class Images {
     /** Maximum length of encoded image input in bytes. */
     public static final int MAX_INPUT_BYTES = 8 * 1024 * 1024;
@@ -25,19 +30,40 @@ public final class Images {
         this.image = image;
     }
 
-    /** Decodes bounded image bytes. */
+    /**
+     * Decodes a JPEG or PNG from memory.
+     *
+     * @param input encoded image bytes
+     * @return the decoded image
+     * @throws IOException if decoding fails or the image violates the format or size limits
+     */
     public static Images read(byte[] input) throws IOException {
         return read(new ByteArrayInputStream(input));
     }
 
-    /** Reads and decodes an image from a storage disk. */
+    /**
+     * Reads and decodes an image from a storage disk, closing the opened stream.
+     *
+     * @param disk storage disk containing the image
+     * @param key relative key of the encoded image
+     * @return the decoded image
+     * @throws IllegalArgumentException if the storage key is invalid
+     * @throws IOException if opening, reading, decoding, or closing fails or the image exceeds a limit
+     */
     public static Images read(FileStorage disk, String key) throws IOException {
         try (var input = disk.open(key)) {
             return read(input);
         }
     }
 
-    /** Reads a bounded image. The caller retains ownership of the stream. */
+    /**
+     * Reads up to {@link #MAX_INPUT_BYTES} plus one byte to check the encoded size.
+     * The caller retains ownership of the stream.
+     *
+     * @param input stream positioned at the start of the encoded image
+     * @return the decoded image
+     * @throws IOException if reading or decoding fails or the image violates the format or size limits
+     */
     public static Images read(InputStream input) throws IOException {
         byte[] bytes = input.readNBytes(MAX_INPUT_BYTES + 1);
         if (bytes.length > MAX_INPUT_BYTES) {
@@ -65,17 +91,32 @@ public final class Images {
         }
     }
 
-    /** Returns the image width in pixels. */
+    /**
+     * Reports the current image width.
+     *
+     * @return width in pixels
+     */
     public int width() {
         return image.getWidth();
     }
 
-    /** Returns the image height in pixels. */
+    /**
+     * Reports the current image height.
+     *
+     * @return height in pixels
+     */
     public int height() {
         return image.getHeight();
     }
 
-    /** Scales to fit within the box, preserving aspect ratio and avoiding upscaling. */
+    /**
+     * Scales to fit within the box, preserving aspect ratio and avoiding upscaling.
+     *
+     * @param maxWidth positive upper bound on width in pixels
+     * @param maxHeight positive upper bound on height in pixels
+     * @return a new image within the requested bounds
+     * @throws IllegalArgumentException if the box has nonpositive dimensions or exceeds the dimension or pixel limit
+     */
     public Images fit(int maxWidth, int maxHeight) {
         requireSize(maxWidth, maxHeight);
         double scale = Math.min(1, Math.min((double) maxWidth / width(), (double) maxHeight / height()));
@@ -84,7 +125,15 @@ public final class Images {
         return draw(0, 0, width(), height(), width, height);
     }
 
-    /** Center-crops to the requested aspect ratio and scales to the exact dimensions. */
+    /**
+     * Center-crops to the requested aspect ratio and scales to the exact dimensions.
+     * Scaling may enlarge the cropped image.
+     *
+     * @param width positive output width in pixels
+     * @param height positive output height in pixels
+     * @return a new image of the requested size
+     * @throws IllegalArgumentException if the box has nonpositive dimensions or exceeds the dimension or pixel limit
+     */
     public Images cover(int width, int height) {
         requireSize(width, height);
         int cropWidth = Math.max(1, Math.min(width(), (int) Math.round((double) height() * width / height)));
@@ -92,7 +141,12 @@ public final class Images {
         return draw((width() - cropWidth) / 2, (height() - cropHeight) / 2, cropWidth, cropHeight, width, height);
     }
 
-    /** Encodes the current image as PNG. */
+    /**
+     * Encodes the current image as PNG.
+     *
+     * @return encoded PNG bytes
+     * @throws IOException if no PNG writer is available or encoding fails
+     */
     public byte[] png() throws IOException {
         var output = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "png", output)) {
