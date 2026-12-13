@@ -2,7 +2,11 @@
 
 Start with the [README quickstart](../README.md#generate-and-run-an-app) to
 generate and run the Tasks app. The examples below use the generated `demo`
-project and its `example.tasks` Java package.
+project and its `example.tasks` Java package. See the published
+[guides](https://acwilan.github.io/laravel4j-docs/), the
+[samples catalog](https://github.com/acwilan/laravel4j-samples), and the
+[Java API reference](https://acwilan.github.io/laravel4j-docs/api/) for the
+searchable documentation, runnable examples, and class reference.
 
 ## Supported runtimes
 

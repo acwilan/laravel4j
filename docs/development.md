@@ -65,9 +65,12 @@ Use Java 25 and run the Maven wrapper from the repository root.
 ./mvnw -B -ntp -Papi-reference clean javadoc:aggregate
 ```
 
-The documentation site can copy the entire `target/apidocs/` directory to its
-API reference destination and use `index.html` as the entry point. The index and
-search cover the public and protected APIs of all ten reactor modules.
+The documentation site copies the entire `target/apidocs/` directory to its
+API reference destination and uses `index.html` as the entry point. The
+published [Java API reference](https://acwilan.github.io/laravel4j-docs/api/)
+is served alongside the [guides](https://acwilan.github.io/laravel4j-docs/).
+The index and search cover the public and protected APIs of all ten reactor
+modules.
 
 Run the same coverage and link checks as the Verify workflow from the repository
 root. The link check uses Python 3.9 or later.

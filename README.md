@@ -4,6 +4,12 @@ Laravel4j is an independent, Java-first web framework inspired by Laravel.
 The 0.1 developer preview generates a working Tasks application with explicit
 routes, typed PostgreSQL queries, SQL migrations, validation, and Inertia + React.
 
+## Documentation
+
+- [Guides](https://acwilan.github.io/laravel4j-docs/) — searchable application guides.
+- [Samples catalog](https://github.com/acwilan/laravel4j-samples) — standalone applications that demonstrate one workflow each.
+- [Java API reference](https://acwilan.github.io/laravel4j-docs/api/) — aggregate Javadoc for the public and protected APIs.
+
 ## Generate and run an app
 
 For a tagged release, download its `laravel4j-cli-<version>.jar` from
