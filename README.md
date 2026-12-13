@@ -12,7 +12,24 @@ routes, typed PostgreSQL queries, SQL migrations, validation, and Inertia + Reac
 
 ## Generate and run an app
 
-For a tagged release, download its `laravel4j-cli-<version>.jar` from
+Install the `laravel4j` wrapper to generate apps without naming the launcher
+JAR. It downloads the verified launcher from GitHub Releases, checks its
+checksum, caches it, and forwards the command to `java -jar`.
+
+```sh
+# curl
+curl -fsSL https://raw.githubusercontent.com/acwilan/laravel4j/main/install.sh | sh
+
+# Homebrew
+brew install https://raw.githubusercontent.com/acwilan/laravel4j/main/homebrew/laravel4j.rb
+```
+
+Then generate an app with `laravel4j new demo`. Pin the launcher version with
+`LARAVEL4J_VERSION` (for example, `LARAVEL4J_VERSION=0.1.0 laravel4j new demo`);
+without it the wrapper uses the latest release. The wrapper requires a
+published release.
+
+Alternatively, download a tagged release's `laravel4j-cli-<version>.jar` from
 [GitHub Releases](https://github.com/acwilan/laravel4j/releases) and use
 `java -jar laravel4j-cli-<version>.jar new demo` with the downloaded filename.
 The generated app resolves its framework dependencies from Maven Central.
