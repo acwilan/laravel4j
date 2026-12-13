@@ -413,6 +413,29 @@ against the same database. When upgrading from the shared Tasks starter, check
 that the legacy task is hidden after migration and appears only for the account
 selected by [the assignment command](application-guide.md#authorization-policies).
 
+### Install and update the CLI wrapper
+
+The `bin/laravel4j` wrapper, `install.sh`, and `homebrew/laravel4j.rb` formula
+let users install a `laravel4j` command with `curl` or Homebrew instead of
+naming the launcher JAR. The wrapper downloads the verified
+`laravel4j-cli-<version>.jar` and its `.sha256` from the GitHub release into
+`$LARAVEL4J_HOME` (default `~/.cache/laravel4j`), checks the checksum, caches
+it, and forwards its arguments to the JVM. It resolves the latest release
+unless `LARAVEL4J_VERSION` is set.
+
+For each tagged release, update `homebrew/laravel4j.rb` to point at the new
+tag and record the new `sha256` of `bin/laravel4j`:
+
+```sh
+git tag v0.1.0 origin/main  # after release verification, as usual
+shasum -a 256 bin/laravel4j  # update the formula url and sha256
+```
+
+`LARAVEL4J_BASE_URL` is an internal override used by the
+`smoke-cli-wrapper.sh` test to exercise the wrapper against a local fixture
+without a published release. The Verify workflow runs that smoke test against
+the freshly built `cli/target/laravel4j-cli.jar`.
+
 ### Test account email locally
 
 Run `docker compose --profile mail up -d` in a fresh generated starter to

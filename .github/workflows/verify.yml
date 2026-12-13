@@ -58,6 +58,9 @@ jobs:
         run: |
           ./mvnw -B -ntp install
           java -jar cli/target/laravel4j-cli.jar new demo
+      - name: Smoke test the CLI wrapper
+        if: inputs.published-version == ''
+        run: bash .github/scripts/smoke-cli-wrapper.sh cli/target/laravel4j-cli.jar
       - name: Generate starter with the published CLI
         if: inputs.published-version != ''
         working-directory: ${{ runner.temp }}

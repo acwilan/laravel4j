@@ -1,0 +1,80 @@
+#!/usr/bin/env sh
+set -eu
+
+# laravel4j — wrapper for the Laravel4j project generator.
+#
+# Resolves the verified launcher JAR from GitHub Releases (latest by default,
+# or the version in LARAVEL4J_VERSION), verifies its SHA-256 checksum, caches
+# it, and runs it on the JVM. All arguments are forwarded to the launcher.
+
+repo="acwilan/laravel4j"
+base_url="${LARAVEL4J_BASE_URL:-https://github.com/$repo}"
+cache_root="${LARAVEL4J_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/laravel4j}"
+
+fail() {
+    printf 'laravel4j: %s\n' "$*" >&2
+    exit 1
+}
+
+command -v curl >/dev/null 2>&1 || fail 'curl is required. Install curl, or run the launcher JAR with java directly.'
+
+resolve_version() {
+    if [ -n "${LARAVEL4J_VERSION:-}" ]; then
+        printf '%s\n' "$LARAVEL4J_VERSION"
+        return
+    fi
+    latest_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$base_url/releases/latest" 2>/dev/null)" ||
+        fail "no GitHub release found for $repo. Set LARAVEL4J_VERSION to pin a version, or build the launcher from source."
+    case "$latest_url" in
+        */releases/tag/*) ;;
+        *) fail "no GitHub release found for $repo. Set LARAVEL4J_VERSION to pin a version, or build the launcher from source." ;;
+    esac
+    tag="${latest_url##*/}"
+    printf '%s\n' "${tag#v}"
+}
+
+checksum_tool() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        printf 'sha256sum'
+    elif command -v shasum >/dev/null 2>&1; then
+        printf 'shasum -a 256'
+    else
+        fail 'sha256sum or shasum is required to verify the launcher.'
+    fi
+}
+
+version="$(resolve_version)"
+jar="laravel4j-cli-$version.jar"
+sha="$jar.sha256"
+cache_dir="$cache_root/$version"
+jar_path="$cache_dir/$jar"
+sha_path="$cache_dir/$sha"
+
+ensure_launcher() {
+    mkdir -p "$cache_dir"
+    if [ ! -f "$jar_path" ]; then
+        printf 'laravel4j: downloading %s ...\n' "$jar" >&2
+        curl -fsSL -o "$jar_path" "$base_url/releases/download/v$version/$jar" ||
+            fail "could not download $jar from $base_url/releases/download/v$version"
+        curl -fsSL -o "$sha_path" "$base_url/releases/download/v$version/$sha" ||
+            fail "could not download $sha from $base_url/releases/download/v$version"
+    fi
+
+    expected="$(cut -d' ' -f1 < "$sha_path")"
+    actual="$($(checksum_tool) "$jar_path" | cut -d' ' -f1)"
+    [ "$actual" = "$expected" ] ||
+        fail "checksum mismatch for $jar. Remove $cache_dir and retry."
+}
+
+java_bin() {
+    if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+        printf '%s\n' "$JAVA_HOME/bin/java"
+    elif command -v java >/dev/null 2>&1; then
+        command -v java
+    else
+        fail 'java is required. Install JDK 25 and ensure java is on PATH or JAVA_HOME is set.'
+    fi
+}
+
+ensure_launcher
+exec "$(java_bin)" -jar "$jar_path" "$@"
