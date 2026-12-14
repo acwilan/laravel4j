@@ -8,6 +8,7 @@
         <version>0.1.0-SNAPSHOT</version>
     </parent>
     <artifactId>laravel4j-storage</artifactId>
+    <name>Laravel4j Storage</name>
 
     <dependencies>
         <dependency>
